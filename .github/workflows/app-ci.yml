@@ -1,0 +1,60 @@
+name: Application Build and Container CI
+
+on:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'android/**'
+      - 'server.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'Dockerfile'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'firebase-applet-config.json'
+      - '.github/workflows/app-ci.yml'
+  push:
+    branches: [main, master]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'server.ts'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'Dockerfile'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'firebase-applet-config.json'
+      - '.github/workflows/app-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: TypeScript, frontend build, and Docker image build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 24.12
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: 'npm'
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: TypeScript validation
+        run: npm run lint
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build production container
+        run: docker build --pull --tag gaming-hub:ci .
