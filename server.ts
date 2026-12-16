@@ -72,13 +72,17 @@ if (process.env.DISABLE_HMR === undefined) {
   process.env.DISABLE_HMR = 'true';
 }
 
-// Process-level resilience: Prevent unexpected dev server deaths from unhandled exceptions
-process.on('unhandledRejection', (reason, promise) => {
-  console.warn('[Server] Unhandled Promise Rejection at:', promise, 'reason:', reason);
+// An unhandled rejection or uncaught exception can leave application state inconsistent.
+// Log only a generic message (error objects may contain credentials or request data) and exit;
+// the process manager should restart the unhealthy process.
+process.on('unhandledRejection', () => {
+  console.error('[Server] Fatal unhandled promise rejection; terminating process.');
+  process.exit(1);
 });
 
-process.on('uncaughtException', (err) => {
-  console.error('[Server] Critical Uncaught Exception:', err);
+process.on('uncaughtException', () => {
+  console.error('[Server] Fatal uncaught exception; terminating process.');
+  process.exit(1);
 });
 
 if (!process.env.ROOM_ACCESS_PEPPER && process.env.NODE_ENV !== 'production') {
@@ -131,21 +135,53 @@ function getHost(): string {
 const PORT = getPort();
 const HOST = getHost();
 
-// CORS Middleware for iframe and preview environments
+// Trust no forwarding proxy by default. Configure a small, verified hop count only
+// after confirming the hosting provider's proxy topology.
+const trustProxyHopsRaw = process.env.TRUST_PROXY_HOPS;
+if (trustProxyHopsRaw !== undefined && trustProxyHopsRaw.trim() !== '') {
+  const trustProxyHops = Number(trustProxyHopsRaw);
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1 || trustProxyHops > 5) {
+    throw new Error('TRUST_PROXY_HOPS must be an integer from 1 to 5; omit it to trust no proxy.');
+  }
+  app.set('trust proxy', trustProxyHops);
+} else {
+  app.set('trust proxy', false);
+}
+
+// Credentialed CORS requires explicit, exact origin allowlisting. Same-origin requests
+// need no CORS response headers. An empty allowlist intentionally denies cross-origin use.
+const corsAllowedOrigins = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => {
+      const parsed = new URL(value);
+      if (parsed.origin !== value || !['http:', 'https:'].includes(parsed.protocol)) {
+        throw new Error('CORS_ALLOWED_ORIGINS must contain comma-separated exact HTTP(S) origins.');
+      }
+      return parsed.origin;
+    })
+);
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin) {
+  res.vary('Origin');
+
+  if (origin && corsAllowedOrigins.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
 
   if (req.method === 'OPTIONS') {
+    if (origin && !corsAllowedOrigins.has(origin)) {
+      return res.status(403).json({ success: false, error: 'Origin not allowed.', code: 'CORS_ORIGIN_DENIED' });
+    }
     return res.status(204).end();
   }
+
   next();
 });
 
