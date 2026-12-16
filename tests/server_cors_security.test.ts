@@ -25,6 +25,21 @@ try {
   assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://allowed.example');
   assert.equal(allowed.headers.get('access-control-allow-credentials'), 'true');
 
+  const allowedPreflight = await fetch(`${baseUrl}/api/health`, {
+    method: 'OPTIONS',
+    headers: {
+      Origin: 'https://allowed.example',
+      'Access-Control-Request-Method': 'POST',
+      'Access-Control-Request-Headers': 'content-type,authorization,x-idempotency-key',
+    },
+  });
+  assert.equal(allowedPreflight.status, 204);
+  assert.equal(allowedPreflight.headers.get('access-control-allow-origin'), 'https://allowed.example');
+  assert.match(
+    allowedPreflight.headers.get('access-control-allow-headers') || '',
+    /X-Idempotency-Key/i
+  );
+
   const deniedPreflight = await fetch(`${baseUrl}/api/health`, {
     method: 'OPTIONS',
     headers: {
