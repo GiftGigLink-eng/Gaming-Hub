@@ -211,6 +211,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
     const isNotInstalled = game.installationStatus === 'not_installed';
     const isUnverified = game.installationStatus === 'unknown' || game.installationStatus === 'unsupported';
     const isLaunching = launchingGameId === game.id;
+    const isPurchasing = false;
 
     return (
       <div
