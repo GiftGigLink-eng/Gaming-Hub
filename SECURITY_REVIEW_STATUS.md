@@ -44,13 +44,13 @@ These eight Firestore emulator scenarios are authentication integration tests; t
 - **Result:** Failed at the new dependency-audit step; later CI steps were skipped.
 - **npm audit result:** 19 vulnerabilities: 12 moderate, 5 high, 2 critical.
 - Reported affected packages include `@grpc/grpc-js`, `cross-spawn`, `fast-xml-parser`, `glob`, `minimatch`, `semver`, `websocket-driver`, and `ws`. Several findings are transitive; the lockfile includes affected versions in both production and development dependency trees.
-- npm reported compatible fixes available through `npm audit fix`. No blind or forced upgrade has been applied. Dependency updates need to be applied deliberately and then revalidated by the full CI workflow.
+- npm reported compatible fixes available through `npm audit fix`. No blind or forced upgrade has been applied. Dependency updates have not been performed; the full CI workflow has not been rerun after dependency changes.
 
 ## Outstanding security and launch work
 
-1. **Dependency audit:** Await run #47. If it reports high/critical vulnerabilities, assess affected dependency paths and choose compatible fixes; do not blindly upgrade packages.
-2. **Branch protection:** The GitHub API reported that `main` has branch protection disabled. Enable protection / a ruleset requiring review and successful CI before changes can land on `main`. This setting was not changed during this review.
-3. **Firestore Rules test coverage:** The rules were manually reviewed at a high level. There is no dedicated emulator-backed Rules Unit Testing suite in the current workflow. Add narrowly scoped tests for user-profile ownership and privilege-escalation prevention only where permitted. Do not infer that the rules are fully verified from the auth emulator tests.
+1. **Dependency audit:** Run #47 failed on the audit gate with 19 reported vulnerabilities. Dependency remediation and re-audit remain outstanding; no dependency changes have been applied.
+2. **Branch protection:** A previous read-only GitHub API check reported that `main` had branch protection disabled. A fresh check is currently blocked by the connected integration's permissions (403), so the current setting has not been independently reverified. Enable protection / a ruleset requiring review and successful CI before changes can land on `main`, subject to repository-owner approval.
+3. **Firestore Rules test coverage:** There is no dedicated emulator-backed Rules Unit Testing suite in the current workflow. Existing authentication emulator scenarios do not establish complete authorization-rule coverage. Any future rules tests must stay outside payment, wallet, paid-entry, room, chat, invitation, and gameplay-access functionality.
 4. **Multi-instance rate limiting:** The current authentication limiter is process-local. Before using multiple server instances, configure a shared limiter store or suitable edge-level rate controls.
 5. **Deployment configuration:** Confirm the actual frontend origin(s), provider proxy topology and exact trusted hop count, production Firestore credentials, and process-manager restart policy. Do not guess these values.
 6. **Live verification:** No live production deployment or production security test has been performed.
@@ -65,7 +65,7 @@ Room membership, private-room authorization, invitations, chat membership, and r
 ## Repository integrity and release status
 
 - Pull request #1 remains open and draft.
-- `main` remains at `ddca4a0aab01b363004f815a5afbd71fd0a16145` during the review.
+- The current PR metadata confirms its base `main` SHA is `ddca4a0aab01b363004f815a5afbd71fd0a16145` and its maintenance-branch head is `cadb6ca1d9e3a84385da51595cce61b180259a59`.
 - No merge or deployment was performed.
 - No Firebase data or paid infrastructure was changed.
 - Do not describe Gaming Hub as fully secure or production-ready based solely on the current CI results.
