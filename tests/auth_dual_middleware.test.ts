@@ -844,7 +844,7 @@ async function runAllDualAuthTests() {
   // -------------------------------------------------------------
   // Test 24: Documented Lower-Risk Read Policy Verified
   // -------------------------------------------------------------
-  await runTest('24. Documented Policy: Lower-risk read route (GET /api/games/recent) allows valid signature without identitytoolkit check while sensitive route rejects', async () => {
+  await runTest('24. Documented Policy: lower-risk read route allows valid signature while strict game-launch route rejects revoked tokens', async () => {
     const server = http.createServer(app);
     await new Promise<void>((resolve) => server.listen(0, resolve));
     const port = (server.address() as any).port;
@@ -877,16 +877,19 @@ async function runAllDualAuthTests() {
       assert.strictEqual(recentData.success, true);
       assert.ok(Array.isArray(recentData.games));
 
-      // 2. Sensitive financial route: GET /api/wallet uses authenticateDualAuthStrict (checkRevocation: true)
-      const walletRes = await fetch(`${baseUrl}/api/wallet`, {
+      // 2. Sensitive game-launch route: strict authentication must still reject revoked tokens.
+      const launchRes = await fetch(`${baseUrl}/api/games/launch`, {
+        method: 'POST',
         headers: {
           Authorization: 'Bearer policy_token_partially_revoked',
+          'Content-Type': 'application/json',
         },
+        body: JSON.stringify({ gameId: 'game_free_fire' }),
       });
-      assert.strictEqual(walletRes.status, 401, 'Sensitive route MUST reject the same token with HTTP 401');
-      const walletData = await walletRes.json();
-      assert.strictEqual(walletData.success, false);
-      assert.ok(walletData.code === 'AUTH_TOKEN_REVOKED' || walletData.code === 'AUTH_TOKEN_VERIFICATION_FAILED');
+      assert.strictEqual(launchRes.status, 401, 'Sensitive game launch MUST reject the same revoked token with HTTP 401');
+      const launchData = await launchRes.json();
+      assert.strictEqual(launchData.success, false);
+      assert.ok(launchData.code === 'AUTH_TOKEN_REVOKED' || launchData.code === 'AUTH_TOKEN_VERIFICATION_FAILED');
     } finally {
       setCustomTokenVerifier(null);
       await new Promise<void>((resolve) => server.close(() => resolve()));
