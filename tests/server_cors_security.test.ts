@@ -47,7 +47,7 @@ try {
   assert.equal(sameOriginStyle.headers.get('access-control-allow-origin'), null);
 
   assert.equal(app.get('trust proxy'), 1, 'proxy trust must use the explicitly configured hop count');
-  process.stdout.write('CORS allowlist and proxy configuration tests passed.\\n');
+  process.stdout.write('CORS allowlist and proxy configuration tests passed.\n');
 } finally {
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 }
