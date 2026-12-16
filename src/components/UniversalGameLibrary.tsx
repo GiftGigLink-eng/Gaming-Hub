@@ -17,29 +17,19 @@ import {
   Info,
   Flame,
 } from 'lucide-react';
-import { GameCategory, InstallationStatus, SupportedGame, GamingSession, MatchOpportunity } from '../types.js';
+import { GameCategory, InstallationStatus, SupportedGame } from '../types.js';
 import { androidBridge } from '../lib/androidBridge.js';
 import { authFetch } from '../lib/firebase.js';
 
 interface UniversalGameLibraryProps {
-  session?: GamingSession | null;
-  opportunities?: MatchOpportunity[];
-  walletBalance?: number;
   userId: string;
-  onOpenSessionModal?: (gameTitle: string) => void;
-  onPurchaseOpportunity?: (gameId: string, gameTitle: string) => Promise<void>;
   onOpenAddCustomGame: () => void;
   onOpenAndroidGuide: () => void;
   onGameLaunched?: (gameName: string) => void;
 }
 
 export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
-  session: _session,
-  opportunities = [],
-  walletBalance: _walletBalance = 0,
   userId,
-  onOpenSessionModal,
-  onPurchaseOpportunity,
   onOpenAddCustomGame,
   onOpenAndroidGuide,
   onGameLaunched,
@@ -348,7 +338,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           {/* Action Button Section */}
           <div>
             {isInstalled ? (
-              /* INSTALLED GAMES: Allow purchasing ₦100 match or launching */
+              /* Installed games can be launched without a paid pass. */
               oppState?.status === 'available' ? (
                 <button
                   type="button"
@@ -398,7 +388,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </button>
               )
             ) : isNotInstalled ? (
-              /* UNINSTALLED GAMES: Redirection to Play Store only, match purchase strictly forbidden */
+              /* Uninstalled games link to the Play Store. */
               <div className="space-y-1.5">
                 {game.playStoreUrl ? (
                   <a
@@ -648,7 +638,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           </div>
           <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none">
             {recentlyPlayed.map((rg) => {
-              const oppState = getGameOpportunityState(rg);
               return (
                 <div
                   key={`recent_${rg.id}`}
@@ -676,11 +665,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                   </div>
                   <div className="font-extrabold text-white text-xs truncate">{rg.name}</div>
                   <div className="text-[10px] text-zinc-400 font-medium truncate mt-0.5">
-                    {oppState?.status === 'available'
-                      ? 'Ready to Launch'
-                      : oppState?.status === 'launched'
-                      ? 'In Match'
-                      : 'Free to play'}
+                    Free to play
                   </div>
                 </div>
               );
@@ -860,7 +845,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
             </div>
 
             <p className="text-xs text-zinc-300 leading-relaxed">
-              {activeDetailsGame.description || 'Supported title on the Stage 3 Match Opportunity Engine.'}
+              {activeDetailsGame.description || 'Supported title in the Gaming Hub free-to-play library.'}
             </p>
 
             {/* Installation Verification Status */}
@@ -921,7 +906,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
             <div>
               <h3 className="text-lg font-black text-white">Launching {activeLaunchModal.name}</h3>
               <p className="text-xs text-zinc-300 mt-1">
-                Your match pass is active. Opening game...
+                Free play authorized. Opening game...
               </p>
             </div>
 
