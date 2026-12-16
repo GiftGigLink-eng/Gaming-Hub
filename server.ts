@@ -1209,7 +1209,7 @@ app.post('/api/rooms/:roomId/livekit-token', authenticateDualAuthStrict, async (
     if (err instanceof LiveKitCredentialsMissingError) {
       return res.status(500).json({
         success: false,
-        error: err.message,
+        error: 'Live streaming is temporarily unavailable because server credentials are not configured.',
         code: 'LIVEKIT_CREDENTIALS_MISSING',
       });
     }
