@@ -4,11 +4,6 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import {
   firestoreRepo,
-  DuplicateReferenceError,
-  InsufficientBalanceError,
-  ActiveSessionExistsError,
-  InvalidTransitionError,
-  NoOpportunityAvailableError,
   RoomNotFoundError,
   RoomEndedError,
   UnauthorizedHostActionError,
@@ -23,10 +18,8 @@ import {
   InviteExpiredError,
   InviteUsageLimitExceededError,
   MalformedCursorError,
-  UnauthorizedOpportunityActionError,
   ensureFirestoreService,
 } from './src/server/firestoreRepository.js';
-import { paystackService } from './src/server/paystackService.js';
 import { gamesCatalogService } from './src/server/gamesCatalog.js';
 import {
   authenticateFirebaseUser,
@@ -194,12 +187,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Body parsing with raw text capture for Paystack webhook signature verification
-app.use(express.json({
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf.toString();
-  }
-}));
+// Standard JSON parsing. No payment webhook signature handling is needed in free-to-play V1.
+app.use(express.json());
 
 // API Routes
 
@@ -371,12 +360,12 @@ app.post('/api/games/custom', authenticateDualAuthStrict, (req: AuthenticatedReq
 app.post('/api/games/launch', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.uid;
-    const { gameId, opportunityId } = req.body;
+    const { gameId } = req.body;
     if (!gameId) {
       return res.status(400).json({ success: false, error: 'gameId is required' });
     }
 
-    const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId, opportunityId);
+    const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId);
     if (!authResult.authorized) {
       return res.status(403).json(authResult);
     }
