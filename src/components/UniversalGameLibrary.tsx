@@ -27,7 +27,7 @@ interface UniversalGameLibraryProps {
   walletBalance?: number;
   userId: string;
   onOpenSessionModal?: (gameTitle: string) => void;
-  onPurchaseOpportunity: (gameId: string, gameTitle: string) => Promise<void>;
+  onPurchaseOpportunity?: (gameId: string, gameTitle: string) => Promise<void>;
   onOpenAddCustomGame: () => void;
   onOpenAndroidGuide: () => void;
   onGameLaunched?: (gameName: string) => void;
