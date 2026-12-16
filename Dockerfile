@@ -5,7 +5,7 @@
 # ----------------------------------------------------
 # Stage 1: Build Frontend Assets
 # ----------------------------------------------------
-FROM node:24.12-bookworm-slim AS builder
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 
@@ -24,7 +24,7 @@ RUN npm run build
 # ----------------------------------------------------
 # Stage 2: Production Runtime
 # ----------------------------------------------------
-FROM node:24.12-bookworm-slim AS runner
+FROM node:24-bookworm-slim AS runner
 
 WORKDIR /app
 
