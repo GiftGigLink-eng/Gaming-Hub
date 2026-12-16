@@ -2,9 +2,12 @@ name: Backend Authentication CI
 
 on:
   push:
-    branches: [ main, master, stage-3-3-verification ]
+    branches: [ main, master, stage-3-3-verification, maintenance/free-to-play-redesign ]
     paths:
       - 'src/server/**'
+      - 'src/**'
+      - 'index.html'
+      - 'public/**'
       - 'server.ts'
       - 'SECURITY_DEPLOYMENT.md'
       - 'src/lib/**'
