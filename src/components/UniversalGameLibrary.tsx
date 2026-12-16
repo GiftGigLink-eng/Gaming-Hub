@@ -42,6 +42,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   const [featuredIndex, setFeaturedIndex] = useState(0);
 
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
+  const [purchasingGameId, setPurchasingGameId] = useState<string | null>(null);
   const [activeLaunchModal, setActiveLaunchModal] = useState<SupportedGame | null>(null);
   const [activeDetailsGame, setActiveDetailsGame] = useState<SupportedGame | null>(null);
   const [launchMessage, setLaunchMessage] = useState<string | null>(null);
@@ -141,6 +142,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   // V1 is free-to-play: there are no paid passes or purchase actions.
   const getGamePlayState = (_game: SupportedGame) => ({ status: 'available' as const });
+
+  const handlePurchase = async (game: SupportedGame) => {
+    setLaunchError('Gaming Hub is free-to-play. Select Launch to play ' + game.name + '.');
+  };
 
   // Authorize the catalog game, then dispatch through the Android bridge.
   const handleLaunchGame = async (game: SupportedGame) => {
@@ -513,7 +518,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
               {/* Action Bar */}
               <div className="flex flex-wrap items-center gap-3">
                 {(() => {
-                  const featOppState = getGameOpportunityState(currentFeatured);
+                  const featOppState = getGamePlayState(currentFeatured);
                   const isLaunching = launchingGameId === currentFeatured.id;
                   const isPurchasing = purchasingGameId === currentFeatured.id;
                   const isFeatInstalled = currentFeatured.installationStatus === 'installed';
