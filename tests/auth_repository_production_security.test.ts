@@ -44,4 +44,4 @@ await assert.rejects(
   'production session reads must reject when Firestore is unavailable'
 );
 
-process.stdout.write('Production auth persistence fail-closed tests passed.\\n');
+process.stdout.write('Production auth persistence fail-closed tests passed.\n');
