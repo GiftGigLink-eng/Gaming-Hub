@@ -41,7 +41,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [featuredIndex, setFeaturedIndex] = useState(0);
 
-  const [purchasingGameId, setPurchasingGameId] = useState<string | null>(null);
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
   const [activeLaunchModal, setActiveLaunchModal] = useState<SupportedGame | null>(null);
   const [activeDetailsGame, setActiveDetailsGame] = useState<SupportedGame | null>(null);
@@ -141,11 +140,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   const currentFeatured = featuredGames[featuredIndex] || games[0];
 
   // V1 is free-to-play: there are no paid passes or purchase actions.
-  const getGameOpportunityState = (_game: SupportedGame) => ({ status: 'available' as const });
-
-  const handlePurchase = async (game: SupportedGame) => {
-    setLaunchError('Gaming Hub is free-to-play. Select Launch to play ' + game.name + '.');
-  };
+  const getGamePlayState = (_game: SupportedGame) => ({ status: 'available' as const });
 
   // Authorize the catalog game, then dispatch through the Android bridge.
   const handleLaunchGame = async (game: SupportedGame) => {
@@ -206,11 +201,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   // Render a single game card
   const renderGameCard = (game: SupportedGame, isMyGamesSection: boolean) => {
-    const oppState = getGameOpportunityState(game);
+    const oppState = getGamePlayState(game);
     const isInstalled = game.installationStatus === 'installed';
     const isNotInstalled = game.installationStatus === 'not_installed';
     const isUnverified = game.installationStatus === 'unknown' || game.installationStatus === 'unsupported';
-    const isPurchasing = purchasingGameId === game.id;
     const isLaunching = launchingGameId === game.id;
 
     return (
@@ -868,7 +862,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </button>
               </div>
               <p className="text-[10px] text-zinc-400 leading-relaxed">
-                Matches launch via standard Android app links. If the title is not on your phone yet, install it from the Google Play Store below.
+                Games launch via standard Android app links. If the title is not on your phone yet, install it from the Google Play Store below.
               </p>
             </div>
 
