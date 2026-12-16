@@ -613,23 +613,23 @@ export class AuthRepository {
   }
 
   /**
-   * Atomically registers a new member: creates deterministic email index, credential,
-   * user profile, and ₦0 wallet within a single atomic Firestore transaction.
+   * Atomically registers a new member: creates the deterministic email index, credential,
+   * and user profile within a single atomic Firestore transaction. Free-to-play accounts have no wallet.
    *
    * Guarantees:
    * 1. Deterministic document read on auth_email_index/{emailKey} inside the transaction
    *    eliminates phantom-write email races across distinct user IDs.
    * 2. Legacy compatibility fallback queries auth_credentials if index doc is absent.
-   * 3. All 4 documents (auth_email_index, auth_credentials, users, wallets) are committed together atomically.
-   * 4. If any write or validation fails, entire operation rolls back—no orphaned credentials or index left behind.
-   * 5. Pre-existing email indexes, credentials, profiles, or wallets are never overwritten.
+   * 3. The email index, credentials, and user profile are committed together atomically.
+   * 4. If any write or validation fails, the entire operation rolls back.
+   * 5. Pre-existing email indexes, credentials, and profiles are never overwritten.
    */
   public async registerMemberAtomic(params: {
     credential: AuthCredential;
     profile: UserProfile & { email?: string };
-    initialBalance?: number;
-  }): Promise<{ user: UserProfile; wallet: Wallet }> {
-    const { credential, profile, initialBalance = 0 } = params;
+    initialBalance?: number; // Ignored for backward-compatible callers; V1 creates no wallets.
+  }): Promise<{ user: UserProfile }> {
+    const { credential, profile } = params;
     const normalized = credential.email.trim().toLowerCase();
     const emailKey = AuthRepository.computeEmailKey(normalized);
     const credToStore: AuthCredential = {
@@ -643,19 +643,10 @@ export class AuthRepository {
       createdAt: credToStore.createdAt,
     };
 
-    const walletToStore: Wallet = {
-      id: credToStore.userId,
-      userId: credToStore.userId,
-      balance: initialBalance,
-      currency: 'NGN',
-      updatedAt: new Date().toISOString(),
-    };
-
     if (this.db) {
       const emailIndexRef = this.db.collection('auth_email_index').doc(emailKey);
       const credDocRef = this.db.collection('auth_credentials').doc(credToStore.userId);
       const userDocRef = this.db.collection('users').doc(credToStore.userId);
-      const walletDocRef = this.db.collection('wallets').doc(credToStore.userId);
 
       await this.db.runTransaction(async (transaction) => {
         // 1. Transactional Reads First (required by Firestore)
@@ -719,35 +710,22 @@ export class AuthRepository {
           throw err;
         }
 
-        const existingWalletDoc = await transaction.get(walletDocRef);
-        if (existingWalletDoc.exists) {
-          const err: any = new Error('Wallet already exists for this ID.');
-          err.code = 'WALLET_ALREADY_EXISTS';
-          throw err;
-        }
-
         // Test fault injection simulation
         if (this.testFaultInjection.failOnProfile) {
           throw new Error('[SimulatedFault] Profile creation failure in transaction');
-        }
-        if (this.testFaultInjection.failOnWallet) {
-          throw new Error('[SimulatedFault] Wallet creation failure in transaction');
         }
 
         // 2. Transactional Writes together
         transaction.set(emailIndexRef, emailIndexToStore);
         transaction.set(credDocRef, credToStore);
         transaction.set(userDocRef, profile);
-        transaction.set(walletDocRef, walletToStore);
       });
 
       this.memoryEmailIndex.set(emailKey, emailIndexToStore);
       this.memoryCredentialsByUserId.set(credToStore.userId, credToStore);
       this.memoryCredentialsByEmail.set(normalized, credToStore.userId);
       this.memoryUsers.set(profile.id, profile);
-      this.memoryWallets.set(walletToStore.userId, walletToStore);
-
-      return { user: profile, wallet: walletToStore };
+      return { user: profile };
     }
 
     // In-memory test/fallback implementation: strictly enforce identical atomic guarantees
@@ -785,18 +763,10 @@ export class AuthRepository {
       err.code = 'USER_ALREADY_EXISTS';
       throw err;
     }
-    if (this.memoryWallets.has(walletToStore.userId)) {
-      const err: any = new Error('Wallet already exists for this ID.');
-      err.code = 'WALLET_ALREADY_EXISTS';
-      throw err;
-    }
 
     // Test fault injection simulation
     if (this.testFaultInjection.failOnProfile) {
       throw new Error('[SimulatedFault] Profile creation failure in transaction');
-    }
-    if (this.testFaultInjection.failOnWallet) {
-      throw new Error('[SimulatedFault] Wallet creation failure in transaction');
     }
 
     // All checks passed: atomically commit together
@@ -804,9 +774,7 @@ export class AuthRepository {
     this.memoryCredentialsByUserId.set(credToStore.userId, credToStore);
     this.memoryCredentialsByEmail.set(normalized, credToStore.userId);
     this.memoryUsers.set(profile.id, profile);
-    this.memoryWallets.set(walletToStore.userId, walletToStore);
-
-    return { user: profile, wallet: walletToStore };
+    return { user: profile };
   }
 
 
