@@ -234,8 +234,7 @@ class GamesCatalogService {
   // No wallet, payment, match pass, or opportunity record is required.
   public async authorizeGameLaunch(
     userId: string,
-    gameId: string,
-    _opportunityId?: string
+    gameId: string
   ): Promise<LaunchAuthorizationResponse> {
     const game = this.getGameById(gameId);
     if (!game) return { authorized: false, error: `Game ID '${gameId}' was not found in the universal library.` };
