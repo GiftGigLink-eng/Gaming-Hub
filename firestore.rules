@@ -92,7 +92,7 @@ service cloud.firestore {
         resource.data.visibility == 'public' ||
         !('visibility' in resource.data) ||
         request.auth.uid == resource.data.hostId ||
-        request.auth.uid in resource.data.participants
+        resource.data.participants is map && resource.data.participants.keys().hasAny([request.auth.uid])
       );
 
       // Direct client collection query: allowed strictly for public/legacy rooms
@@ -106,7 +106,7 @@ service cloud.firestore {
       // Real-time Chat Messages inside rooms: Read allowed strictly for active room participants
       match /messages/{messageId} {
         allow get, list: if isSignedIn() && (
-          request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.participants
+          get(/databases/$(database)/documents/rooms/$(roomId)).data.participants is map && get(/databases/$(database)/documents/rooms/$(roomId)).data.participants.keys().hasAny([request.auth.uid])
         );
         allow create, update, delete: if false;
       }
