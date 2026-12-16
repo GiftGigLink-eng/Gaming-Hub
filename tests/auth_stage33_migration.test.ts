@@ -123,7 +123,8 @@ async function runStage33TestSuite() {
       assert.strictEqual(userRes.status, 200);
       const data = await userRes.json();
       assert.strictEqual(data.user.id, registeredUser!.id);
-      assert.strictEqual(data.wallet.balance, 0, 'New wallet balance starts at 0');
+      assert.equal(data.monetization, 'free-to-play');
+      assert.equal(data.wallet, undefined, 'Free-to-play accounts must not expose or require a wallet.');
 
       manager.destroy();
     });
@@ -368,9 +369,9 @@ async function runStage33TestSuite() {
     });
 
     // -------------------------------------------------------------
-    // Test 8: Wallet ownership preservation
+    // Test 8: Free-to-play account profile does not expose wallet data
     // -------------------------------------------------------------
-    await runTest('8. Wallet ownership and balance preservation', async () => {
+    await runTest('8. Free-to-play account profile does not expose wallet data', async () => {
       const storage = new InMemorySecureTokenStorage();
       const manager = new AuthManager({ storage, apiBaseUrl });
 
@@ -383,13 +384,8 @@ async function runStage33TestSuite() {
       assert.strictEqual(userRes.status, 200);
       const data = await userRes.json();
 
-      assert.strictEqual(data.wallet.id, existingFirebaseUid);
-      assert.strictEqual(data.wallet.userId, existingFirebaseUid);
-      assert.strictEqual(
-        data.wallet.balance,
-        initialWalletBalance,
-        `Wallet balance must be preserved at ${initialWalletBalance}`
-      );
+      assert.equal(data.monetization, 'free-to-play');
+      assert.equal(data.wallet, undefined, 'Wallet data must not be exposed by the free-to-play profile endpoint.');
 
       manager.destroy();
     });
@@ -502,7 +498,8 @@ async function runStage33TestSuite() {
       assert.strictEqual(fbRes.status, 200, 'Firebase token must be accepted by dual-auth middleware');
       const data = await fbRes.json();
       assert.strictEqual(data.user.id, existingFirebaseUid);
-      assert.strictEqual(data.wallet.balance, initialWalletBalance);
+      assert.equal(data.monetization, 'free-to-play');
+      assert.equal(data.wallet, undefined);
     });
 
     // -------------------------------------------------------------
@@ -556,10 +553,10 @@ async function runStage33TestSuite() {
     });
 
     // -------------------------------------------------------------
-    // Test 15: Failure during wallet initialization (transaction rollback)
+    // Test 15: Legacy wallet fault injection does not block free-to-play registration
     // -------------------------------------------------------------
     const interruptedEmail2 = `interrupted_wallet_${Date.now()}@gaminghub.ng`;
-    await runTest('15. Failure during wallet initialization rolls back transaction', async () => {
+    await runTest('15. Registration succeeds without wallet initialization', async () => {
       authRepo.setTestFaultInjection({ failOnWallet: true });
 
       const failRes = await fetch(`${apiBaseUrl}/api/auth/register`, {
@@ -568,11 +565,10 @@ async function runStage33TestSuite() {
         body: JSON.stringify({ email: interruptedEmail2, password: 'InterruptedPass!123' }),
       });
 
-      assert.strictEqual(failRes.status, 500, 'Must fail with HTTP 500 on wallet error');
-
-      // Verify complete rollback: No credential must exist
-      const cred = await authRepo.getCredentialByEmail(interruptedEmail2);
-      assert.strictEqual(cred, null, 'Credential write must be rolled back');
+      assert.strictEqual(failRes.status, 201, 'Registration must succeed because wallet initialization is not part of V1.');
+      const registrationData = await failRes.json();
+      assert.equal(registrationData.monetization, 'free-to-play');
+      assert.equal(registrationData.wallet, undefined);
 
       authRepo.setTestFaultInjection({});
     });
@@ -600,8 +596,8 @@ async function runStage33TestSuite() {
       assert.ok(cred, 'Credential must exist after successful retry');
       const profile = await authRepo.getUserProfile(data.user.id);
       assert.ok(profile, 'Profile must exist');
-      const wallet = await authRepo.ensureUserWallet(data.user.id);
-      assert.strictEqual(wallet.balance, 0, 'Wallet must be initialized to ₦0');
+      assert.equal(data.monetization, 'free-to-play');
+      assert.equal(data.wallet, undefined, 'No wallet should be created for a new account.');
     });
 
     // -------------------------------------------------------------
@@ -722,8 +718,8 @@ async function runStage33TestSuite() {
 
       assert.strictEqual(data.user.id, recoveryFbUid);
       assert.strictEqual(data.user.displayName, 'RecoveryGamer');
-      assert.strictEqual(data.wallet.id, recoveryFbUid);
-      assert.strictEqual(data.wallet.balance, 4500, 'Wallet balance of ₦4,500 must be strictly preserved');
+      assert.equal(data.monetization, 'free-to-play');
+      assert.equal(data.wallet, undefined, 'The profile endpoint must not expose legacy wallet data.');
 
       manager.destroy();
     });
