@@ -22,6 +22,8 @@ on:
     branches: [ main, master, stage-3-3-verification ]
     paths:
       - 'src/server/**'
+      - 'server.ts'
+      - 'SECURITY_DEPLOYMENT.md'
       - 'src/lib/**'
       - 'tests/**'
       - 'package.json'
