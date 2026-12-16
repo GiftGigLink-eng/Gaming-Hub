@@ -202,6 +202,7 @@ export async function handleRegister(req: Request, res: Response) {
     // Note: NEVER return passwordHash or refreshTokenHash
     return res.status(201).json({
       success: true,
+      monetization: 'free-to-play',
       user: {
         id: userId,
         email: normalizedEmail,
@@ -521,6 +522,7 @@ export async function handleLinkCredentials(req: Request, res: Response) {
 
     return res.status(201).json({
       success: true,
+      monetization: 'free-to-play',
       message: 'Credentials successfully linked to existing Firebase account.',
       user: {
         id: tokenUid,
@@ -672,6 +674,7 @@ export async function handleLogin(req: Request, res: Response) {
 
     return res.json({
       success: true,
+      monetization: 'free-to-play',
       user: {
         id: cred.userId,
         email: normalizedCredEmail,
