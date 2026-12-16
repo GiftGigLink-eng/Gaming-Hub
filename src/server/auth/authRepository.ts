@@ -102,6 +102,9 @@ export class AuthRepository {
 
   constructor(customDb?: Firestore | null) {
     if (customDb !== undefined) {
+      if (customDb === null && process.env.NODE_ENV === 'production') {
+        throw new Error('In-memory AuthRepository mode is forbidden in production.');
+      }
       this._db = customDb;
       this._isExplicitDb = customDb !== null;
       this._defaultDbPending = false;
