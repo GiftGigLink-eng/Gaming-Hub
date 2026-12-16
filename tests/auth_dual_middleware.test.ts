@@ -300,7 +300,41 @@ async function runAllDualAuthTests() {
   });
 
   // -------------------------------------------------------------
-  // Test 7: Forged UID in token rejected
+  // Test 7: Session-store outage fails closed as 503 without leaking details
+  // -------------------------------------------------------------
+  await runTest('7. Session Store Outage: Returns generic 503 and does not expose Firestore details', async () => {
+    const { token } = await createTestSession('gh_store_outage_user');
+    const originalGetSessionById = authRepo.getSessionById.bind(authRepo);
+    authRepo.getSessionById = async () => {
+      throw new Error('private Firestore endpoint and credential diagnostic');
+    };
+
+    try {
+      const { req, res, resData } = createMockReqRes(
+        {},
+        { authorization: `Bearer ${token}` }
+      );
+      let nextCalled = false;
+      await authenticateDualAuth(req, res, () => {
+        nextCalled = true;
+      });
+
+      assert.strictEqual(nextCalled, false);
+      assert.strictEqual(resData.statusCode, 503);
+      assert.strictEqual(resData.jsonData.code, 'AUTH_SERVICE_UNAVAILABLE');
+      assert.strictEqual(
+        resData.jsonData.error,
+        'Authentication service temporarily unavailable. Please try again.'
+      );
+      assert.strictEqual(JSON.stringify(resData.jsonData).includes('private Firestore'), false);
+      assert.strictEqual('details' in resData.jsonData, false);
+    } finally {
+      authRepo.getSessionById = originalGetSessionById;
+    }
+  });
+
+  // -------------------------------------------------------------
+  // Test 8: Forged UID in token rejected
   // -------------------------------------------------------------
   await runTest('7. Tampered Payload (UID): Tampering with UID without re-signing fails signature check', async () => {
     const { token } = await createTestSession('gh_legit_user');
