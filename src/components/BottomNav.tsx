@@ -23,7 +23,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     },
     {
       id: 'sessions' as TabType,
-      label: 'Matches',
+      label: 'Rooms',
       icon: Swords,
       badge: hasActiveSession,
     },
