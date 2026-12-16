@@ -26,6 +26,10 @@ on:
       - 'package-lock.json'
       - 'firebase.json'
       - 'firestore.rules'
+      - 'Dockerfile'
+      - 'vite.config.ts'
+      - 'tsconfig.json'
+      - 'firebase-applet-config.json'
       - '.github/workflows/backend-auth-ci.yml'
   workflow_dispatch:
 
