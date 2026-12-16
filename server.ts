@@ -1343,7 +1343,8 @@ async function startServer() {
           listenWithRetry();
         }, 500);
       } else {
-        console.error('[Server] Critical HTTP listen error:', err);
+        console.error('[Server] Critical HTTP listen error; terminating process.');
+        process.exit(1);
       }
     });
 
@@ -1369,8 +1370,9 @@ async function startServer() {
 }
 
 if (process.env.NODE_ENV !== 'test') {
-  startServer().catch((err) => {
-    console.error('Failed to start Gaming Hub server:', err);
+  startServer().catch(() => {
+    console.error('[Server] Startup failed; terminating process.');
+    process.exit(1);
   });
 }
 
