@@ -26,7 +26,7 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 ## Remaining verification before V1 sign-off
 
 - Run the full CI suite against the final branch head, including TypeScript validation, frontend build, authentication tests, and Firestore emulator tests.
-- Add dedicated regression tests proving that game launch succeeds without wallet/pass documents and that retired monetization endpoints return HTTP 410.
+- Regression tests cover free game-launch authorization, rejection of unknown games, wallet-free account registration/profile responses, and HTTP 410 responses from retired monetization endpoints.
 - Review and remove dormant payment-only components, types, repository methods, and service code once dependency references and tests are confirmed.
 - Complete the outstanding dependency vulnerability remediation and Docker build verification.
 - Verify deployment configuration and production behavior only after explicit deployment approval.
