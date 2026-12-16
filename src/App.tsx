@@ -155,7 +155,7 @@ export default function App() {
       {/* Responsive Mobile-First Shell Frame with Desktop Scaling */}
       <div className="w-full max-w-none md:max-w-3xl lg:max-w-5xl xl:max-w-6xl min-h-screen flex flex-col bg-[#07090E] relative border-x-0 md:border-x border-white/[0.04] shadow-none md:shadow-2xl pb-24 box-border">
         
-        {/* Android Header with Branding, Wallet Balance & Profile */}
+        {/* Android Header with Branding & Profile */}
         <AndroidHeader
           hasActiveSession={hasActiveSession}
           currentUser={currentUser}
@@ -224,13 +224,6 @@ export default function App() {
                   Gaming Hub V1 is free-to-play. No wallet, deposit, match pass or entry fee is required.
                 </p>
               </div>
-            </div>
-          )}
-
-          {/* Free-to-play information */}
-          {false && (
-            <div className="p-5 rounded-2xl bg-[#0E121E] border border-white/[0.06]">
-              Gaming Hub is free-to-play. No wallet or deposit is required.
             </div>
           )}
 
