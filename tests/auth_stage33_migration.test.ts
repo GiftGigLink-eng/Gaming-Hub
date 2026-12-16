@@ -102,7 +102,32 @@ async function runStage33TestSuite() {
     });
 
     // -------------------------------------------------------------
-    // Test 2: Successful login
+    // Test 2: Legacy monetization endpoints are disabled
+    // -------------------------------------------------------------
+    await runTest('2. Wallet, payment and paid-pass endpoints return HTTP 410', async () => {
+      const paths = [
+        '/api/wallet',
+        '/api/transactions',
+        '/api/paystack/config',
+        '/api/paystack/initialize',
+        '/api/paystack/verify',
+        '/api/paystack/webhook',
+        '/api/opportunities',
+        '/api/opportunities/purchase',
+        '/api/opportunities/launch',
+        '/api/opportunities/refund',
+        '/api/opportunities/complete',
+      ];
+      for (const path of paths) {
+        const response = await fetch(apiBaseUrl + path);
+        assert.strictEqual(response.status, 410, path + ' must be retired in free-to-play V1');
+        const body = await response.json();
+        assert.strictEqual(body.code, 'MONETIZATION_DISABLED');
+      }
+    });
+
+    // -------------------------------------------------------------
+    // Test 3: Successful login
     // -------------------------------------------------------------
     await runTest('2. Successful login using independent credentials', async () => {
       const storage = new InMemorySecureTokenStorage();
