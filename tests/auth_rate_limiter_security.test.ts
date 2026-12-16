@@ -29,4 +29,4 @@ assert.equal(
 );
 
 limiter.resetAll();
-process.stdout.write('Auth rate limiter proxy trust tests passed.\\n');
+process.stdout.write('Auth rate limiter proxy trust tests passed.\n');
