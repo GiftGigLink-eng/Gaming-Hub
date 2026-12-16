@@ -150,93 +150,47 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   const currentFeatured = featuredGames[featuredIndex] || games[0];
 
-  // Find opportunity state for a game
-  const getGameOpportunityState = (game: SupportedGame) => {
-    const oppAvailable = opportunities.find(
-      (o) => (o.gameId === game.id || o.gameTitle?.toLowerCase() === game.name.toLowerCase()) && o.status === 'available'
-    );
-    if (oppAvailable) return { status: 'available' as const, opp: oppAvailable };
+  // V1 is free-to-play: there are no paid passes or purchase actions.
+  const getGameOpportunityState = (_game: SupportedGame) => ({ status: 'available' as const });
 
-    const oppLaunched = opportunities.find(
-      (o) => (o.gameId === game.id || o.gameTitle?.toLowerCase() === game.name.toLowerCase()) && o.status === 'launched'
-    );
-    if (oppLaunched) return { status: 'launched' as const, opp: oppLaunched };
-
-    return null;
-  };
-
-  // Handle Match Opportunity Purchase (₦100) — strictly enforced for installed games only
   const handlePurchase = async (game: SupportedGame) => {
-    setLaunchError(null);
-    if (game.installationStatus !== 'installed') {
-      setLaunchError(`"${game.name}" is not installed on your device. Please install it before purchasing a ₦100 match opportunity.`);
-      return;
-    }
-
-    setPurchasingGameId(game.id);
-    try {
-      if (onPurchaseOpportunity) {
-        await onPurchaseOpportunity(game.id, game.name);
-      } else if (onOpenSessionModal) {
-        onOpenSessionModal(game.name);
-      }
-    } catch (err: any) {
-      setLaunchError(err.message || 'Failed to purchase match opportunity');
-    } finally {
-      setPurchasingGameId(null);
-    }
+    setLaunchError('Gaming Hub is free-to-play. Select Launch to play ' + game.name + '.');
   };
 
-  // Handle Game Launch (Uses available match opportunity on server)
+  // Authorize the catalog game, then dispatch through the Android bridge.
   const handleLaunchGame = async (game: SupportedGame) => {
     setLaunchError(null);
     if (game.installationStatus !== 'installed') {
-      setLaunchError(`"${game.name}" must be installed on your device to launch.`);
+      setLaunchError('"' + game.name + '" must be installed on your device to launch.');
       return;
     }
-
-    const oppState = getGameOpportunityState(game);
-
-    if (!oppState) {
-      await handlePurchase(game);
-      return;
-    }
-
     setLaunchingGameId(game.id);
     try {
-      // 1. Authorize on server using match opportunity (protected by Bearer token)
       const res = await authFetch('/api/games/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameId: game.id,
-        }),
+        body: JSON.stringify({ gameId: game.id }),
       });
-
       if (res.status === 401) {
-        setLaunchError('Authentication required. Please sign in to launch games.');
+        setLaunchError('Sign in to authorize game launch.');
         return;
       }
-
       const data = await res.json();
-      if (!data.authorized) {
+      if (!res.ok || !data.authorized) {
         setLaunchError(data.error || 'Launch authorization denied');
         return;
       }
-
-      // 2. Dispatch launch via AndroidBridge client
       const launchResult = androidBridge.launchGame(game);
       setLaunchMessage(launchResult.message);
       setActiveLaunchModal(game);
       fetchRecent();
       if (onGameLaunched) onGameLaunched(game.name);
     } catch (err: any) {
-      setLaunchError(`Launch error: ${err.message}`);
+      setLaunchError('Launch error: ' + err.message);
     } finally {
       setLaunchingGameId(null);
     }
   };
-
   // Toggle user's manual device installation status
   const handleToggleStatus = (game: SupportedGame) => {
     const nextStatus: Record<InstallationStatus, InstallationStatus> = {
@@ -382,7 +336,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
               <span className="text-zinc-300 font-medium">{game.category}</span>
               <span>·</span>
               {isInstalled ? (
-                <span className="font-mono text-emerald-400 font-bold">₦100 / Match</span>
+                <span className="font-mono text-emerald-400 font-bold">Free to play</span>
               ) : isNotInstalled ? (
                 <span className="text-rose-400 font-medium">Install Required</span>
               ) : (
@@ -438,7 +392,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                     </>
                   ) : (
                     <>
-                      <span>Get Match · ₦100</span>
+                      <span>Play Free</span>
                     </>
                   )}
                 </button>
@@ -462,7 +416,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                   </div>
                 )}
                 <div className="text-[10px] text-center text-zinc-500 font-medium">
-                  Install game to unlock ₦100 match entry
+                  Install the game to play for free
                 </div>
               </div>
             ) : (
@@ -641,7 +595,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                           </>
                         ) : (
                           <>
-                            <span>Get Match · ₦100</span>
+                            <span>Play Free</span>
                           </>
                         )}
                       </button>
@@ -726,7 +680,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                       ? 'Ready to Launch'
                       : oppState?.status === 'launched'
                       ? 'In Match'
-                      : '₦100 / Match'}
+                      : 'Free to play'}
                   </div>
                 </div>
               );
@@ -740,10 +694,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
         <div className="flex items-center justify-between gap-3 px-0">
           <div>
             <h2 className="text-lg font-black text-white tracking-tight">
-              Game Library & Match Opportunities
+              Game Library
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Fixed ₦100 per match opportunity · Installed games ready to play
+              Free-to-play games · Install and launch supported titles
             </p>
           </div>
 
@@ -825,7 +779,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">
-                Installed on device · Ready for ₦100 match opportunity entry
+                Installed on device · Ready to play for free
               </p>
             </div>
           </div>
@@ -869,7 +823,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">
-                Install from Google Play before entering ₦100 matches
+                Install from Google Play before entering free matches
               </p>
             </div>
           </div>
