@@ -72,13 +72,17 @@ if (process.env.DISABLE_HMR === undefined) {
   process.env.DISABLE_HMR = 'true';
 }
 
-// Process-level resilience: Prevent unexpected dev server deaths from unhandled exceptions
-process.on('unhandledRejection', (reason, promise) => {
-  console.warn('[Server] Unhandled Promise Rejection at:', promise, 'reason:', reason);
+// An unhandled rejection or uncaught exception can leave application state inconsistent.
+// Log only a generic message (error objects may contain credentials or request data) and exit;
+// the process manager should restart the unhealthy process.
+process.on('unhandledRejection', () => {
+  console.error('[Server] Fatal unhandled promise rejection; terminating process.');
+  process.exit(1);
 });
 
-process.on('uncaughtException', (err) => {
-  console.error('[Server] Critical Uncaught Exception:', err);
+process.on('uncaughtException', () => {
+  console.error('[Server] Fatal uncaught exception; terminating process.');
+  process.exit(1);
 });
 
 if (!process.env.ROOM_ACCESS_PEPPER && process.env.NODE_ENV !== 'production') {
@@ -89,6 +93,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// Unexpected server exceptions must never be serialized to API clients.
+function sendInternalServerError(res: Response): Response {
+  return res.status(500).json({
+    success: false,
+    error: 'An unexpected server error occurred. Please try again.',
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+}
+
 
 function getPort(): number {
   for (let i = 0; i < process.argv.length; i++) {
@@ -131,21 +144,53 @@ function getHost(): string {
 const PORT = getPort();
 const HOST = getHost();
 
-// CORS Middleware for iframe and preview environments
+// Trust no forwarding proxy by default. Configure a small, verified hop count only
+// after confirming the hosting provider's proxy topology.
+const trustProxyHopsRaw = process.env.TRUST_PROXY_HOPS;
+if (trustProxyHopsRaw !== undefined && trustProxyHopsRaw.trim() !== '') {
+  const trustProxyHops = Number(trustProxyHopsRaw);
+  if (!Number.isInteger(trustProxyHops) || trustProxyHops < 1 || trustProxyHops > 5) {
+    throw new Error('TRUST_PROXY_HOPS must be an integer from 1 to 5; omit it to trust no proxy.');
+  }
+  app.set('trust proxy', trustProxyHops);
+} else {
+  app.set('trust proxy', false);
+}
+
+// Credentialed CORS requires explicit, exact origin allowlisting. Same-origin requests
+// need no CORS response headers. An empty allowlist intentionally denies cross-origin use.
+const corsAllowedOrigins = new Set(
+  (process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .map((value) => {
+      const parsed = new URL(value);
+      if (parsed.origin !== value || !['http:', 'https:'].includes(parsed.protocol)) {
+        throw new Error('CORS_ALLOWED_ORIGINS must contain comma-separated exact HTTP(S) origins.');
+      }
+      return parsed.origin;
+    })
+);
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  if (origin) {
+  res.vary('Origin');
+
+  if (origin && corsAllowedOrigins.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, X-Idempotency-Key');
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
 
   if (req.method === 'OPTIONS') {
+    if (origin && !corsAllowedOrigins.has(origin)) {
+      return res.status(403).json({ success: false, error: 'Origin not allowed.', code: 'CORS_ORIGIN_DENIED' });
+    }
     return res.status(204).end();
   }
+
   next();
 });
 
@@ -287,8 +332,12 @@ app.get('/api/auth/user', authenticateDualAuthStrict, async (req: AuthenticatedR
     }
 
     res.json({ success: true, user, wallet });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch {
+    return res.status(500).json({
+      success: false,
+      error: 'Unable to load the account profile right now. Please try again.',
+      code: 'PROFILE_UNAVAILABLE',
+    });
   }
 });
 
@@ -710,9 +759,9 @@ app.post('/api/rooms', authenticateDualAuthStrict, async (req: AuthenticatedRequ
       return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -730,7 +779,7 @@ app.get('/api/rooms', async (req: Request, res: Response) => {
     if (err instanceof MalformedCursorError) {
       return res.status(400).json({ success: false, error: err.message, code: 'MALFORMED_CURSOR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -783,7 +832,7 @@ app.get('/api/rooms/:roomId', async (req: Request, res: Response) => {
 
     res.json({ success: true, room: sanitizedRoom, isPreview: false });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -812,9 +861,9 @@ app.post('/api/rooms/:roomId/pin/reset', authenticateDualAuthStrict, async (req:
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -846,9 +895,9 @@ app.post('/api/rooms/:roomId/join', authenticateDualAuthStrict, async (req: Auth
       return res.status(409).json({ success: false, error: err.message, code: 'CAPACITY_REACHED' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -876,7 +925,7 @@ app.post('/api/rooms/:roomId/invitations', authenticateDualAuthStrict, async (re
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -895,7 +944,7 @@ app.get('/api/rooms/:roomId/invitations', authenticateDualAuthStrict, async (req
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -917,7 +966,7 @@ app.post('/api/rooms/:roomId/invitations/:invitationId/revoke', authenticateDual
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -966,7 +1015,7 @@ app.post('/api/rooms/:roomId/invitations/redeem', authenticateDualAuthStrict, as
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -981,7 +1030,7 @@ app.post('/api/rooms/:roomId/leave', authenticateDualAuthStrict, async (req: Aut
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -999,7 +1048,7 @@ app.post('/api/rooms/:roomId/close', authenticateDualAuthStrict, async (req: Aut
     if (err instanceof UnauthorizedHostActionError) {
       return res.status(403).json({ success: false, error: err.message, code: 'FORBIDDEN_NOT_HOST' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1021,7 +1070,7 @@ app.post('/api/rooms/:roomId/status', authenticateDualAuthStrict, async (req: Au
     if (err instanceof UnauthorizedHostActionError) {
       return res.status(403).json({ success: false, error: err.message, code: 'FORBIDDEN_NOT_HOST' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1055,7 +1104,7 @@ app.post('/api/rooms/:roomId/broadcast', authenticateDualAuthStrict, async (req:
     if (err instanceof RoomValidationError) {
       return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1080,7 +1129,7 @@ app.post('/api/rooms/:roomId/viewers/heartbeat', authenticateDualAuthStrict, asy
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1100,7 +1149,7 @@ app.post('/api/rooms/:roomId/viewers/leave', authenticateDualAuthStrict, async (
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1164,11 +1213,11 @@ app.post('/api/rooms/:roomId/livekit-token', authenticateDualAuthStrict, async (
     if (err instanceof LiveKitCredentialsMissingError) {
       return res.status(500).json({
         success: false,
-        error: err.message,
+        error: 'Live streaming is temporarily unavailable because server credentials are not configured.',
         code: 'LIVEKIT_CREDENTIALS_MISSING',
       });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1200,7 +1249,7 @@ app.post('/api/rooms/:roomId/messages', authenticateDualAuthStrict, async (req: 
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1225,7 +1274,7 @@ app.get('/api/rooms/:roomId/messages', authenticateDualAuth, async (req: Authent
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1243,7 +1292,7 @@ app.post('/api/tests/run', async (_req: Request, res: Response) => {
       timestamp: new Date().toISOString()
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1307,7 +1356,8 @@ async function startServer() {
           listenWithRetry();
         }, 500);
       } else {
-        console.error('[Server] Critical HTTP listen error:', err);
+        console.error('[Server] Critical HTTP listen error; terminating process.');
+        process.exit(1);
       }
     });
 
@@ -1333,8 +1383,9 @@ async function startServer() {
 }
 
 if (process.env.NODE_ENV !== 'test') {
-  startServer().catch((err) => {
-    console.error('Failed to start Gaming Hub server:', err);
+  startServer().catch(() => {
+    console.error('[Server] Startup failed; terminating process.');
+    process.exit(1);
   });
 }
 

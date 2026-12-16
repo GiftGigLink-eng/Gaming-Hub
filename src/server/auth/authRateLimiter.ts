@@ -82,12 +82,13 @@ export class AuthRateLimiter {
     };
   }
 
+  /**
+   * Uses Express's resolved client IP only. Express derives req.ip from forwarding
+   * headers only when the application explicitly trusts the configured proxy chain.
+   * Never read X-Forwarded-For directly: clients can forge that header.
+   */
   public getClientIp(req: Request): string {
-    const forwarded = req.headers['x-forwarded-for'];
-    if (typeof forwarded === 'string') {
-      return forwarded.split(',')[0].trim();
-    }
-    return req.socket?.remoteAddress || req.ip || 'unknown-ip';
+    return req.ip || req.socket?.remoteAddress || 'unknown-ip';
   }
 
   /**

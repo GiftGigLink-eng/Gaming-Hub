@@ -102,6 +102,9 @@ export class AuthRepository {
 
   constructor(customDb?: Firestore | null) {
     if (customDb !== undefined) {
+      if (customDb === null && process.env.NODE_ENV === 'production') {
+        throw new Error('In-memory AuthRepository mode is forbidden in production.');
+      }
       this._db = customDb;
       this._isExplicitDb = customDb !== null;
       this._defaultDbPending = false;
@@ -123,9 +126,13 @@ export class AuthRepository {
       this._db = getFirestore(getAdminApp(), databaseId);
       this._isExplicitDb = this._db !== null;
     } catch (err: any) {
-      console.warn('[AuthRepository] Firestore Admin SDK unavailable, using resilient in-memory storage fallback:', err.message);
       this._db = null;
       this._isExplicitDb = false;
+      if (process.env.NODE_ENV === 'production') {
+        // Authentication state must never silently move to process-local memory in production.
+        throw new Error('Auth persistence initialization failed; refusing to start without Firestore.');
+      }
+      console.warn('[AuthRepository] Firestore Admin SDK unavailable in non-production; using test/development memory storage.');
     }
   }
 
@@ -191,7 +198,7 @@ export class AuthRepository {
   public async getEmailIndex(email: string): Promise<EmailIndexRecord | null> {
     const emailKey = AuthRepository.computeEmailKey(email);
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const doc = await this.db.collection('auth_email_index').doc(emailKey).get();
       if (!doc.exists) return null;
       return doc.data() as EmailIndexRecord;
@@ -259,7 +266,7 @@ export class AuthRepository {
       email: emailToStore,
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       await this.db.collection('auth_credentials').doc(credToStore.userId).set(credToStore);
       if (options.skipIndex === false) {
         const normalized = AuthRepository.normalizeEmail(emailToStore);
@@ -433,7 +440,7 @@ export class AuthRepository {
       return null;
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       return await findInFirestore();
     }
 
@@ -451,7 +458,7 @@ export class AuthRepository {
   }
 
   public async getCredentialByUserId(userId: string): Promise<AuthCredential | null> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const doc = await this.db.collection('auth_credentials').doc(userId).get();
       if (!doc.exists) return null;
       return doc.data() as AuthCredential;
@@ -825,7 +832,7 @@ export class AuthRepository {
       updatedAt: new Date().toISOString(),
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       await this.db.collection('auth_credentials').doc(userId).set(updated, { merge: true });
       return;
     }
@@ -885,7 +892,7 @@ export class AuthRepository {
   // --- Session Operations ---
 
   public async createSession(session: AuthSession): Promise<void> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       await this.db.collection('auth_sessions').doc(session.sessionId).set(session);
       return;
     }
@@ -902,7 +909,7 @@ export class AuthRepository {
   }
 
   public async getSessionById(sessionId: string): Promise<AuthSession | null> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const doc = await this.db.collection('auth_sessions').doc(sessionId).get();
       if (!doc.exists) return null;
       return doc.data() as AuthSession;
@@ -928,7 +935,7 @@ export class AuthRepository {
    * Distinguishes active generation from consumed generations with precise timestamps.
    */
   public async findSessionByTokenHash(hash: string): Promise<SessionLookupResult | null> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       // 1. Query Firestore by current refreshTokenHash
       const currentSnap = await this.db
         .collection('auth_sessions')
@@ -1086,7 +1093,7 @@ export class AuthRepository {
         }
       : null;
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       return await this.db.runTransaction(async (transaction) => {
         const sessionRef = this.db!.collection('auth_sessions').doc(sessionId);
         const doc = await transaction.get(sessionRef);
@@ -1240,7 +1247,7 @@ export class AuthRepository {
       };
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       return await this.db.runTransaction(async (transaction) => {
         const sessionRef = this.db!.collection('auth_sessions').doc(sessionId);
         const doc = await transaction.get(sessionRef);
@@ -1306,7 +1313,7 @@ export class AuthRepository {
       ...updates,
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       await this.db.collection('auth_sessions').doc(sessionId).set(updated, { merge: true });
       return;
     }
@@ -1336,7 +1343,7 @@ export class AuthRepository {
    * Revoke an entire family of sessions upon replay attack detection
    */
   public async revokeFamily(familyId: string, reason: SessionRevocationReason = 'replay_attack_detected'): Promise<void> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const snapshot = await this.db
         .collection('auth_sessions')
         .where('familyId', '==', familyId)
@@ -1432,7 +1439,7 @@ export class AuthRepository {
       return null;
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       return await findInFirestore();
     }
 
@@ -1451,7 +1458,7 @@ export class AuthRepository {
   }
 
   public async getUserProfile(userId: string): Promise<UserProfile | null> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const doc = await this.db.collection('users').doc(userId).get();
       if (doc.exists) {
         return doc.data() as UserProfile;
@@ -1481,7 +1488,7 @@ export class AuthRepository {
    * Creates a user profile if one does not already exist
    */
   public async ensureUserProfile(profile: UserProfile & { email?: string }): Promise<UserProfile> {
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const userRef = this.db.collection('users').doc(profile.id);
       const existing = await userRef.get();
       if (!existing.exists) {
@@ -1520,7 +1527,7 @@ export class AuthRepository {
       updatedAt: new Date().toISOString(),
     };
 
-    if (this.isExplicitDb && this.db) {
+    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
       const walletRef = this.db.collection('wallets').doc(userId);
       const existing = await walletRef.get();
       if (!existing.exists) {

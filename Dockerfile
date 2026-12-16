@@ -1,54 +1,53 @@
 # Multi-stage production Dockerfile for Gaming Hub (React/Vite SPA + Node.js Express Backend)
-# Targeted for Google Cloud Run (Container Port: $PORT, default 8080)
+# Keep the container runtime aligned with the project's Node 24.12 requirement.
+# Targeted for container platforms that provide PORT (default 8080).
 
 # ----------------------------------------------------
 # Stage 1: Build Frontend Assets
 # ----------------------------------------------------
-FROM node:20-alpine AS builder
+FROM node:24-bookworm-slim AS builder
 
 WORKDIR /app
 
-# Install dependencies first for Docker layer caching
-COPY package.json package-lock.json* bun.lock* ./
-RUN npm ci || npm install
+# Install the exact dependency graph recorded in package-lock.json.
+COPY package.json package-lock.json ./
+RUN npm ci
 
-# Copy source code and configuration required for Vite build
+# Copy source code and configuration required for the Vite build.
 COPY tsconfig.json vite.config.ts index.html firebase-applet-config.json ./
 COPY public ./public
 COPY src ./src
 
-# Build the client SPA into /app/dist
+# Build the client SPA into /app/dist.
 RUN npm run build
 
 # ----------------------------------------------------
 # Stage 2: Production Runtime
 # ----------------------------------------------------
-FROM node:20-alpine AS runner
+FROM node:24-bookworm-slim AS runner
 
 WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=8080
 
-# Install production dependencies only
-COPY package.json package-lock.json* bun.lock* ./
-RUN npm ci --only=production || npm install --omit=dev
+# Install only production dependencies from the same committed lockfile.
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
 
-# Copy server entrypoint and source files
+# Copy server entrypoint and runtime source files.
 COPY server.ts tsconfig.json firebase-applet-config.json firebase-blueprint.json firestore.rules ./
 COPY src/server ./src/server
 COPY src/types.ts ./src/types.ts
 COPY src/lib/nativeBroadcaster.ts ./src/lib/nativeBroadcaster.ts
 
-# Copy built frontend assets from builder stage into /app/dist
+# Copy built frontend assets from builder stage into /app/dist.
 COPY --from=builder /app/dist ./dist
 
-# Create non-root user for container security hardening
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup && chown -R appuser:appgroup /app
+# Run as a non-root user.
+RUN groupadd --system appgroup && useradd --system --gid appgroup appuser && chown -R appuser:appgroup /app
 USER appuser
 
-# Expose standard Cloud Run port
 EXPOSE 8080
 
-# Launch Express server in production mode
 CMD ["npm", "start"]
