@@ -1,7 +1,7 @@
 import React from 'react';
-import { Gamepad2, Swords, Wallet as WalletIcon, User } from 'lucide-react';
+import { Gamepad2, Swords, User } from 'lucide-react';
 
-export type TabType = 'hub' | 'wallet' | 'sessions' | 'profile';
+export type TabType = 'hub' | 'sessions' | 'profile';
 
 interface BottomNavProps {
   activeTab: TabType;
@@ -28,12 +28,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       badge: hasActiveSession,
     },
     {
-      id: 'wallet' as TabType,
-      label: 'Wallet',
-      icon: WalletIcon,
-      badge: false,
-    },
-    {
       id: 'profile' as TabType,
       label: 'Profile',
       icon: User,
@@ -47,7 +41,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       style={{ paddingBottom: 'max(0.4rem, env(safe-area-inset-bottom, 8px))' }}
       aria-label="Main Player Navigation"
     >
-      <div className="w-full max-w-none md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-4 px-4 py-1">
+      <div className="w-full max-w-none md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-3 px-4 py-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
