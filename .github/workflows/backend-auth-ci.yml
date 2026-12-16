@@ -97,6 +97,9 @@ jobs:
           npm run test:auth:real
           npm run test:auth:stage33
 
+      - name: Run free-to-play regression tests
+        run: npm run test:free-to-play
+
       - name: Verify Active Java 21 Runtime Before Emulator Execution
         run: |
           echo "$JAVA_HOME"
