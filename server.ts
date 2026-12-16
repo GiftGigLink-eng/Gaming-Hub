@@ -332,8 +332,12 @@ app.get('/api/auth/user', authenticateDualAuthStrict, async (req: AuthenticatedR
     }
 
     res.json({ success: true, user, wallet });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch {
+    return res.status(500).json({
+      success: false,
+      error: 'Unable to load the account profile right now. Please try again.',
+      code: 'PROFILE_UNAVAILABLE',
+    });
   }
 });
 
