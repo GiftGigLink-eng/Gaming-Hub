@@ -197,21 +197,21 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', service: 'Gaming Hub Backend', time: new Date().toISOString() });
 });
 
-// Stage 3 Firebase Admin, Firestore & Match Opportunities Engine Status
+// Free-to-play V1 and authentication status
 app.get('/api/auth/status', (_req: Request, res: Response) => {
   res.json({
     success: true,
     stage: 'V1: Free-to-play',
+    monetization: 'free-to-play',
     coreBusinessRule: 'Players can browse and launch supported games without a wallet, deposit, paid pass or entry fee.',
+    walletRequired: false,
+    paidMatchPassesEnabled: false,
+    paymentProcessingEnabled: false,
     projectId: 'gen-lang-client-0739137370',
     adminSdkInitialized: true,
     tokenVerificationRequired: true,
     persistenceType: 'Cloud Firestore (Database: ai-studio-8778ddbf-41a9-4f4f-9a96-7d6596b15a09)',
     atomicTransactionsEnforced: true,
-    idempotentPaymentProcessing: true,
-    idempotentMatchPurchase: true,
-    multiGameSimultaneousOpportunities: true,
-    noSecondaryDebitOnLaunch: true,
     authHeaderScheme: 'Bearer <Firebase_ID_Token>',
     antiImpersonationEnforced: true,
     zeroTrustProtectedEndpoints: [
