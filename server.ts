@@ -759,7 +759,7 @@ app.post('/api/rooms', authenticateDualAuthStrict, async (req: AuthenticatedRequ
       return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
     return sendInternalServerError(res);
   }
@@ -861,7 +861,7 @@ app.post('/api/rooms/:roomId/pin/reset', authenticateDualAuthStrict, async (req:
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
     return sendInternalServerError(res);
   }
@@ -895,7 +895,7 @@ app.post('/api/rooms/:roomId/join', authenticateDualAuthStrict, async (req: Auth
       return res.status(409).json({ success: false, error: err.message, code: 'CAPACITY_REACHED' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
+      return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
     return sendInternalServerError(res);
   }
