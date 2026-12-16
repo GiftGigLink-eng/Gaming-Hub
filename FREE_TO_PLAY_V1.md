@@ -1,0 +1,36 @@
+# Gaming Hub V1 — Free-to-Play Migration
+
+## Product decision
+
+Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match pass, or entry fee to browse and launch supported games, join rooms, invite friends, or use room chat.
+
+## Changes implemented on this branch
+
+- Game launch authorization is based on the authenticated player and the server-side game catalog; it no longer creates, checks, debits, or consumes a paid match-opportunity record.
+- The game library launches installed supported games without asking the player to purchase a pass.
+- Wallet controls have been removed from the app header and bottom navigation.
+- The main app experience is being simplified around game discovery, live rooms, and player profiles.
+- The account profile endpoint no longer creates a wallet as a side effect.
+- Legacy wallet, transaction, Paystack, and paid match-opportunity HTTP endpoints return HTTP 410 with a free-to-play explanation.
+- Firestore client rules no longer grant access to wallet, transaction, or paid match-opportunity collections. The global default-deny rule remains in place.
+- Existing historical Firestore documents are not deleted or modified.
+
+## Deliberately unchanged
+
+- Authentication and account identity.
+- Game catalog and Android game launching.
+- Live rooms, invitations, and chat.
+- Existing security controls for authentication, CORS, proxy trust, and server-side authorization.
+- No Firebase production data is migrated or deleted by this code change.
+
+## Remaining verification before V1 sign-off
+
+- Run the full CI suite against the final branch head, including TypeScript validation, frontend build, authentication tests, and Firestore emulator tests.
+- Add dedicated regression tests proving that game launch succeeds without wallet/pass documents and that retired monetization endpoints return HTTP 410.
+- Review and remove dormant payment-only components, types, repository methods, and service code once dependency references and tests are confirmed.
+- Complete the outstanding dependency vulnerability remediation and Docker build verification.
+- Verify deployment configuration and production behavior only after explicit deployment approval.
+
+## Deployment boundary
+
+This branch is not deployed. Do not merge it into `main`, deploy it, or alter production Firebase data without owner approval.
