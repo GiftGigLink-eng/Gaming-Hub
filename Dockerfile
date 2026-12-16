@@ -1,5 +1,5 @@
 # Multi-stage production Dockerfile for Gaming Hub (React/Vite SPA + Node.js Express Backend)
-# Keep the container runtime aligned with the Node 22 CI environment.
+# Keep the container runtime aligned with the project's Node 24.12 requirement.
 # Targeted for container platforms that provide PORT (default 8080).
 
 # ----------------------------------------------------
