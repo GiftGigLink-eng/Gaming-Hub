@@ -93,6 +93,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
+// Unexpected server exceptions must never be serialized to API clients.
+function sendInternalServerError(res: Response): Response {
+  return res.status(500).json({
+    success: false,
+    error: 'An unexpected server error occurred. Please try again.',
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+}
+
 
 function getPort(): number {
   for (let i = 0; i < process.argv.length; i++) {
@@ -746,9 +755,9 @@ app.post('/api/rooms', authenticateDualAuthStrict, async (req: AuthenticatedRequ
       return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -766,7 +775,7 @@ app.get('/api/rooms', async (req: Request, res: Response) => {
     if (err instanceof MalformedCursorError) {
       return res.status(400).json({ success: false, error: err.message, code: 'MALFORMED_CURSOR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -819,7 +828,7 @@ app.get('/api/rooms/:roomId', async (req: Request, res: Response) => {
 
     res.json({ success: true, room: sanitizedRoom, isPreview: false });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -848,9 +857,9 @@ app.post('/api/rooms/:roomId/pin/reset', authenticateDualAuthStrict, async (req:
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -882,9 +891,9 @@ app.post('/api/rooms/:roomId/join', authenticateDualAuthStrict, async (req: Auth
       return res.status(409).json({ success: false, error: err.message, code: 'CAPACITY_REACHED' });
     }
     if (err instanceof RoomSecurityConfigurationError) {
-      return res.status(500).json({ success: false, error: err.message, code: 'SECURITY_CONFIG_ERROR' });
+      return return res.status(500).json({ success: false, error: 'Room security configuration is unavailable.', code: 'SECURITY_CONFIG_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -912,7 +921,7 @@ app.post('/api/rooms/:roomId/invitations', authenticateDualAuthStrict, async (re
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -931,7 +940,7 @@ app.get('/api/rooms/:roomId/invitations', authenticateDualAuthStrict, async (req
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -953,7 +962,7 @@ app.post('/api/rooms/:roomId/invitations/:invitationId/revoke', authenticateDual
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1002,7 +1011,7 @@ app.post('/api/rooms/:roomId/invitations/redeem', authenticateDualAuthStrict, as
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1017,7 +1026,7 @@ app.post('/api/rooms/:roomId/leave', authenticateDualAuthStrict, async (req: Aut
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1035,7 +1044,7 @@ app.post('/api/rooms/:roomId/close', authenticateDualAuthStrict, async (req: Aut
     if (err instanceof UnauthorizedHostActionError) {
       return res.status(403).json({ success: false, error: err.message, code: 'FORBIDDEN_NOT_HOST' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1057,7 +1066,7 @@ app.post('/api/rooms/:roomId/status', authenticateDualAuthStrict, async (req: Au
     if (err instanceof UnauthorizedHostActionError) {
       return res.status(403).json({ success: false, error: err.message, code: 'FORBIDDEN_NOT_HOST' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1091,7 +1100,7 @@ app.post('/api/rooms/:roomId/broadcast', authenticateDualAuthStrict, async (req:
     if (err instanceof RoomValidationError) {
       return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1116,7 +1125,7 @@ app.post('/api/rooms/:roomId/viewers/heartbeat', authenticateDualAuthStrict, asy
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1136,7 +1145,7 @@ app.post('/api/rooms/:roomId/viewers/leave', authenticateDualAuthStrict, async (
     if (err instanceof RoomNotFoundError) {
       return res.status(404).json({ success: false, error: err.message, code: 'ROOM_NOT_FOUND' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1204,7 +1213,7 @@ app.post('/api/rooms/:roomId/livekit-token', authenticateDualAuthStrict, async (
         code: 'LIVEKIT_CREDENTIALS_MISSING',
       });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1236,7 +1245,7 @@ app.post('/api/rooms/:roomId/messages', authenticateDualAuthStrict, async (req: 
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1261,7 +1270,7 @@ app.get('/api/rooms/:roomId/messages', authenticateDualAuth, async (req: Authent
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
@@ -1279,7 +1288,7 @@ app.post('/api/tests/run', async (_req: Request, res: Response) => {
       timestamp: new Date().toISOString()
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    return sendInternalServerError(res);
   }
 });
 
