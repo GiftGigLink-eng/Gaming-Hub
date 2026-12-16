@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { firestoreRepo } from '../src/server/firestoreRepository.js';
 
 process.env.NODE_ENV = 'test';
 process.env.CORS_ALLOWED_ORIGINS = 'https://allowed.example';
@@ -56,6 +57,22 @@ try {
   });
   assert.equal(opaqueOrigin.status, 403);
   assert.equal(opaqueOrigin.headers.get('access-control-allow-origin'), null);
+
+  // Unexpected repository errors must not leak Firestore/SDK diagnostics to clients.
+  const originalListRooms = firestoreRepo.listRooms.bind(firestoreRepo);
+  (firestoreRepo as any).listRooms = async () => {
+    throw new Error('INTERNAL_FIRESTORE_DIAGNOSTIC_DO_NOT_EXPOSE');
+  };
+  try {
+    const failedRoomList = await fetch(`${baseUrl}/api/rooms`);
+    assert.equal(failedRoomList.status, 500);
+    const failedRoomListBody = await failedRoomList.json() as any;
+    assert.equal(failedRoomListBody.code, 'INTERNAL_SERVER_ERROR');
+    assert.equal(failedRoomListBody.error, 'An unexpected server error occurred. Please try again.');
+    assert.equal(JSON.stringify(failedRoomListBody).includes('INTERNAL_FIRESTORE_DIAGNOSTIC_DO_NOT_EXPOSE'), false);
+  } finally {
+    (firestoreRepo as any).listRooms = originalListRooms;
+  }
 
   const sameOriginStyle = await fetch(`${baseUrl}/api/health`);
   assert.equal(sameOriginStyle.status, 200);
