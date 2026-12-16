@@ -240,13 +240,23 @@ export function createDualAuthMiddleware(options?: DualAuthOptions) {
 
       next();
     } catch (err: any) {
-      const statusCode = err.statusCode || 401;
-      const code = err.code || 'AUTH_TOKEN_VERIFICATION_FAILED';
+      // Only explicitly classified client authentication failures may return 4xx.
+      // Repository/SDK/unexpected failures must fail closed as a service error, not
+      // masquerade as invalid credentials or expose internal exception details.
+      const isClientAuthFailure =
+        Number.isInteger(err?.statusCode) &&
+        err.statusCode >= 400 &&
+        err.statusCode < 500;
+      const statusCode = isClientAuthFailure ? err.statusCode : 503;
+      const code = isClientAuthFailure
+        ? (err.code || 'AUTH_TOKEN_VERIFICATION_FAILED')
+        : 'AUTH_SERVICE_UNAVAILABLE';
       return res.status(statusCode).json({
         success: false,
-        error: err.message || 'Unauthorized: Token verification failed.',
+        error: isClientAuthFailure
+          ? (err.message || 'Unauthorized: Token verification failed.')
+          : 'Authentication service temporarily unavailable. Please try again.',
         code,
-        details: err.details,
       });
     }
   };
