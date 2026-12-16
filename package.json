@@ -16,7 +16,8 @@
     "test:auth:client": "NODE_ENV=test tsx tests/auth_client_manager.test.ts",
     "test:auth:real": "NODE_ENV=test tsx tests/auth_client_real_integration.test.ts",
     "test:auth:stage33": "NODE_ENV=test tsx tests/auth_stage33_migration.test.ts",
-    "test:auth:emulator": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 tsx tests/auth_emulator_integration.test.ts"
+    "test:auth:emulator": "FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 tsx tests/auth_emulator_integration.test.ts",
+    "test:free-to-play": "tsx tests/free_to_play.test.ts"
   },
   "dependencies": {
     "@capacitor/core": "^8.5.3",
