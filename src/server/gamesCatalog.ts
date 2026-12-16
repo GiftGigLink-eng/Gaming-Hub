@@ -230,48 +230,25 @@ class GamesCatalogService {
     return newGame;
   }
 
-  // Stage 3 Match Opportunity Authorization: Launch uses an existing available opportunity without secondary debit
+  // Free-to-play authorization: signed-in players may launch catalog games.
+  // No wallet, payment, match pass, or opportunity record is required.
   public async authorizeGameLaunch(
     userId: string,
     gameId: string,
-    opportunityId?: string
+    _opportunityId?: string
   ): Promise<LaunchAuthorizationResponse> {
     const game = this.getGameById(gameId);
-    if (!game) {
-      return {
-        authorized: false,
-        error: `Game ID '${gameId}' was not found in the universal library.`,
-      };
-    }
-
-    try {
-      // Server-authoritative match opportunity check & transition
-      const result = await firestoreRepo.launchOpportunity(userId, game.id, opportunityId);
-
-      // Record as recently played
-      this.recordRecentlyPlayed(userId, game.id);
-
-      return {
-        authorized: true,
-        gameId: game.id,
-        gameName: game.name,
-        opportunityId: result.opportunity.id,
-        opportunityStatus: result.opportunity.status,
-        launchMethod: game.launchMethod,
-        launchUri: game.intentUri,
-        fallbackUrl: game.playStoreUrl,
-        message: result.alreadyLaunched
-          ? `Resuming launched match for ${game.name}. Opportunity ID: ${result.opportunity.id}.`
-          : `Match opportunity authorized for ${game.name}! One normal match unlocked (Opportunity ID: ${result.opportunity.id}).`,
-      };
-    } catch (err: any) {
-      return {
-        authorized: false,
-        gameId: game.id,
-        gameName: game.name,
-        error: err.message || `No available ₦100 match opportunity for ${game.name}. Please purchase an opportunity to play.`,
-      };
-    }
+    if (!game) return { authorized: false, error: `Game ID '${gameId}' was not found in the universal library.` };
+    this.recordRecentlyPlayed(userId, game.id);
+    return {
+      authorized: true,
+      gameId: game.id,
+      gameName: game.name,
+      launchMethod: game.launchMethod,
+      launchUri: game.intentUri,
+      fallbackUrl: game.playStoreUrl,
+      message: `Free play authorized for ${game.name}.`,
+    };
   }
 
   // Record recently played
