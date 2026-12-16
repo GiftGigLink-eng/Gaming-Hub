@@ -43,7 +43,6 @@ export default function App() {
               if (data.success && data.room) {
                 setSelectedRoom(data.room);
                 setActiveTab('sessions');
-                setMatchesSubTab('rooms');
                 showToast('Successfully redeemed room invitation!', 'success');
               } else {
                 fetch(`/api/rooms/${roomCode}`)
@@ -52,7 +51,6 @@ export default function App() {
                     if (d.success && d.room) {
                       setSelectedRoom(d.room);
                       setActiveTab('sessions');
-                      setMatchesSubTab('rooms');
                     }
                   })
                   .catch(() => {});
@@ -65,7 +63,6 @@ export default function App() {
                   if (d.success && d.room) {
                     setSelectedRoom(d.room);
                     setActiveTab('sessions');
-                    setMatchesSubTab('rooms');
                   }
                 })
                 .catch(() => {});
@@ -77,7 +74,6 @@ export default function App() {
               if (data.success && data.room) {
                 setSelectedRoom(data.room);
                 setActiveTab('sessions');
-                setMatchesSubTab('rooms');
               }
             })
             .catch(() => {});
