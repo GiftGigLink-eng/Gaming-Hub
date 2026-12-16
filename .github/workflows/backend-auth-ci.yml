@@ -5,6 +5,8 @@ on:
     branches: [ main, master, stage-3-3-verification ]
     paths:
       - 'src/server/**'
+      - 'server.ts'
+      - 'SECURITY_DEPLOYMENT.md'
       - 'src/lib/**'
       - 'tests/**'
       - 'package.json'
@@ -92,6 +94,9 @@ jobs:
           GCLOUD_PROJECT: 'demo-gaminghub-auth-test'
         run: |
           npx --yes firebase-tools@15.35.0 emulators:exec --only firestore --project demo-gaminghub-auth-test "STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:dual && STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:emulator"
+
+      - name: Run proxy trust security tests
+        run: npx tsx tests/auth_rate_limiter_security.test.ts
 
       - name: Run TypeScript validation
         run: npm run lint
