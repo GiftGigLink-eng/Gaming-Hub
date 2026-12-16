@@ -95,6 +95,9 @@ jobs:
         run: |
           npx --yes firebase-tools@15.35.0 emulators:exec --only firestore --project demo-gaminghub-auth-test "STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:dual && STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:emulator"
 
+      - name: Run CORS and proxy configuration security tests
+        run: npx tsx tests/server_cors_security.test.ts
+
       - name: Run proxy trust security tests
         run: npx tsx tests/auth_rate_limiter_security.test.ts
 
