@@ -8,7 +8,7 @@
 
 ## Executive summary
 
-The branch contains meaningful runtime, authentication, CORS, proxy, and API error-handling hardening. The latest completed CI run before the dependency-audit addition passed all 15 substantive workflow steps. A dependency-audit step has now been added and a new CI run is in progress.
+The branch contains meaningful runtime, authentication, CORS, proxy, and API error-handling hardening. The latest completed CI run before the dependency-audit addition passed all 15 substantive workflow steps. A dependency-audit step has now been added; its first run failed because npm reported 19 vulnerabilities (12 moderate, 5 high, 2 critical).
 
 This review is not a full application security certification. Live deployment controls, a dedicated Firestore Security Rules test suite, branch protection, multi-instance rate limiting, and independent external review remain outstanding. Some financial and paid-entry/gameplay-related endpoints are deliberately outside the changes made in this review.
 
@@ -41,7 +41,10 @@ These eight Firestore emulator scenarios are authentication integration tests; t
 
 - A CI step running `npm audit --audit-level=high` was added in commit `405975e1c48d250f1685fa4a9ec8a928cf37434d`.
 - **Run:** [#47](https://github.com/GiftGigLink-eng/Gaming-Hub/actions/runs/49861577451)
-- **Status at report creation:** In progress. The dependency audit result is not yet verified and must not be treated as passed.
+- **Result:** Failed at the new dependency-audit step; later CI steps were skipped.
+- **npm audit result:** 19 vulnerabilities: 12 moderate, 5 high, 2 critical.
+- Reported affected packages include `@grpc/grpc-js`, `cross-spawn`, `fast-xml-parser`, `glob`, `minimatch`, `semver`, `websocket-driver`, and `ws`. Several findings are transitive; the lockfile includes affected versions in both production and development dependency trees.
+- npm reported compatible fixes available through `npm audit fix`. No blind or forced upgrade has been applied. Dependency updates need to be applied deliberately and then revalidated by the full CI workflow.
 
 ## Outstanding security and launch work
 
@@ -69,4 +72,4 @@ Room membership, private-room authorization, invitations, chat membership, and r
 
 ## Completion decision
 
-**Security hardening is partially complete, not fully complete.** The in-scope code hardening and completed CI checks are recorded above. The dependency audit, repository protection, deployment-dependent controls, rules-test coverage, and independent review remain outstanding. Restricted payment/gameplay areas are explicitly excluded rather than represented as secured.
+**Security hardening is partially complete, not fully complete.** The in-scope code hardening and completed CI checks are recorded above. The dependency audit currently fails on 19 reported vulnerabilities; repository protection, deployment-dependent controls, rules-test coverage, and independent review also remain outstanding. Restricted payment/gameplay areas are explicitly excluded rather than represented as secured.
