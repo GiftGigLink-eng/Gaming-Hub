@@ -25,7 +25,7 @@ interface UniversalGameLibraryProps {
   userId: string;
   onOpenAddCustomGame: () => void;
   onOpenAndroidGuide: () => void;
-  onGameLaunched?: (gameName: string) => void;
+  onGameLaunched?: (gameName: string, message?: string) => void;
 }
 
 export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
@@ -170,7 +170,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
       setLaunchMessage(launchResult.message);
       setActiveLaunchModal(game);
       fetchRecent();
-      if (onGameLaunched) onGameLaunched(game.name);
+      if (onGameLaunched) onGameLaunched(game.name, launchResult.message);
     } catch (err: any) {
       setLaunchError('Launch error: ' + err.message);
     } finally {
