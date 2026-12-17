@@ -400,17 +400,30 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(createdRoomPin.pin).catch(() => {
-                    setJoinError('Clipboard access was unavailable. Please copy the PIN manually before proceeding.');
-                  });
+                  if (!navigator.clipboard?.writeText) {
+                    setJoinError('Clipboard is unavailable. Select and copy the PIN manually, then continue.');
+                    return;
+                  }
+                  void navigator.clipboard.writeText(createdRoomPin.pin)
+                    .then(() => setJoinError('PIN copied. Continue when you are ready.'))
+                    .catch(() => setJoinError('Clipboard is unavailable. Select and copy the PIN manually, then continue.'));
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy PIN</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
                   setCreatedRoomPin(null);
                   if (pendingCreatedRoom) onSelectRoom(pendingCreatedRoom);
                   setPendingCreatedRoom(null);
+                  setJoinError(null);
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors cursor-pointer"
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy & Proceed</span>
+                Continue
               </button>
             </div>
           </div>
