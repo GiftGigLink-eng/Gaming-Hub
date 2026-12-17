@@ -274,6 +274,29 @@ export class FirestoreRepository {
       .filter((game) => game.isCustom === true && game.addedBy === userId);
   }
 
+  // Recently played games are persisted per account so they survive server restarts.
+  public async recordRecentlyPlayed(userId: string, game: SupportedGame): Promise<void> {
+    if (!userId || !game?.id || (game.isCustom && game.addedBy !== userId)) {
+      throw new RoomValidationError('Invalid recently played game ownership or identifier.');
+    }
+    const gameRef = this.db.collection('user_recently_played').doc(userId).collection('games').doc(game.id);
+    await gameRef.set({ game, playedAt: new Date().toISOString() });
+  }
+
+  public async getRecentlyPlayed(userId: string): Promise<SupportedGame[]> {
+    if (!userId) return [];
+    const snapshot = await this.db
+      .collection('user_recently_played')
+      .doc(userId)
+      .collection('games')
+      .orderBy('playedAt', 'desc')
+      .limit(5)
+      .get();
+    return snapshot.docs
+      .map((doc) => doc.data()?.game as SupportedGame)
+      .filter((game) => Boolean(game?.id) && (!game.isCustom || game.addedBy === userId));
+  }
+
   // Wallet management (Persistent in Firestore /wallets collection)
   public async getWallet(userId: string): Promise<Wallet> {
     if (!userId) {
