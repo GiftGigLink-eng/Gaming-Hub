@@ -98,6 +98,27 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
   const audioElementRef = useRef<HTMLAudioElement>(null);
   const livekitRoomRef = useRef<Room | null>(null);
   const currentPublicationRef = useRef<RemoteTrackPublication | null>(null);
+  const isAndroidBroadcastingRef = useRef(false);
+
+  useEffect(() => {
+    isAndroidBroadcastingRef.current = isAndroidBroadcasting;
+  }, [isAndroidBroadcasting]);
+
+  // A host closing the room view must not leave Android screen capture running.
+  // Cleanup is best-effort because the WebView may be closing or losing network access.
+  useEffect(() => {
+    return () => {
+      if (!isAndroidBroadcastingRef.current) return;
+      isAndroidBroadcastingRef.current = false;
+      void nativeBroadcaster.stopNativeBroadcast().catch(() => {});
+      void authFetch(`/api/rooms/${encodeURIComponent(room.id)}/broadcast`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isLive: false, streamUrl: null, protocol: 'webrtc' }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [room.id]);
 
   const isHost = currentUser?.id === room.hostId;
   const directStreamLive = Boolean(room.stream?.isLive && room.stream?.streamUrl);
@@ -467,6 +488,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         onRoomUpdated(broadcastData.room);
       }
 
+      isAndroidBroadcastingRef.current = true;
       setIsAndroidBroadcasting(true);
       setAndroidBroadcastSuccess('Android gameplay broadcast active. Foreground service running.');
     } catch (err: any) {
@@ -506,6 +528,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
+      isAndroidBroadcastingRef.current = false;
       setIsAndroidBroadcasting(false);
       setAndroidBroadcastSuccess('Broadcast stopped and MediaProjection resources released.');
     } catch (err: any) {
