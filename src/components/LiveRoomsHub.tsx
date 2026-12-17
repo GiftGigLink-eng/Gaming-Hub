@@ -77,6 +77,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdRoomPin, setCreatedRoomPin] = useState<{ pin: string; roomId: string } | null>(null);
+  const [pendingCreatedRoom, setPendingCreatedRoom] = useState<MatchRoom | null>(null);
 
   // Direct Join by Code / PIN prompt state
   const [joinCode, setJoinCode] = useState('');
@@ -169,9 +170,12 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
       fetchRooms();
 
       if (data.pin) {
+        // Keep the room view closed until the host has seen and copied the one-time PIN.
+        setPendingCreatedRoom(data.room);
         setCreatedRoomPin({ pin: data.pin, roomId: data.room.id });
+      } else {
+        onSelectRoom(data.room);
       }
-      onSelectRoom(data.room);
     } catch (err: any) {
       setCreateError(err.message || 'Error creating room.');
     } finally {
@@ -396,8 +400,12 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(createdRoomPin.pin);
+                  void navigator.clipboard?.writeText(createdRoomPin.pin).catch(() => {
+                    setJoinError('Clipboard access was unavailable. Please copy the PIN manually before proceeding.');
+                  });
                   setCreatedRoomPin(null);
+                  if (pendingCreatedRoom) onSelectRoom(pendingCreatedRoom);
+                  setPendingCreatedRoom(null);
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
