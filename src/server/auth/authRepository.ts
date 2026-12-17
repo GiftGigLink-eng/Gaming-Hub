@@ -1462,7 +1462,6 @@ export class AuthRepository {
       if (!existing.exists) {
         await userRef.set(profile);
       }
-      await this.ensureUserWallet(profile.id);
       return profile;
     }
 
@@ -1480,52 +1479,7 @@ export class AuthRepository {
       }
     }
 
-    // Ensure wallet exists
-    await this.ensureUserWallet(profile.id);
-
     return profile;
-  }
-
-  public async ensureUserWallet(userId: string): Promise<Wallet> {
-    const defaultWallet: Wallet = {
-      id: userId,
-      userId,
-      balance: 0,
-      currency: 'NGN',
-      updatedAt: new Date().toISOString(),
-    };
-
-    if (this.db && (this.isExplicitDb || process.env.NODE_ENV === 'production')) {
-      const walletRef = this.db.collection('wallets').doc(userId);
-      const existing = await walletRef.get();
-      if (!existing.exists) {
-        await walletRef.set(defaultWallet);
-        return defaultWallet;
-      }
-      return existing.data() as Wallet;
-    }
-
-    if (this.memoryWallets.has(userId)) {
-      return this.memoryWallets.get(userId)!;
-    }
-
-    this.memoryWallets.set(userId, defaultWallet);
-
-    if (this.db) {
-      try {
-        const walletRef = this.db.collection('wallets').doc(userId);
-        const existing = await walletRef.get();
-        if (!existing.exists) {
-          await walletRef.set(defaultWallet);
-        } else {
-          return existing.data() as Wallet;
-        }
-      } catch (err: any) {
-        console.warn('[AuthRepository] Firestore wallet creation error:', err.message);
-      }
-    }
-
-    return defaultWallet;
   }
 
   /**
