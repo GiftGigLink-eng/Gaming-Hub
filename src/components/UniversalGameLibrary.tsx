@@ -163,6 +163,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
         return;
       }
       const launchResult = androidBridge.launchGame(game);
+      if (!launchResult.success) {
+        setLaunchError(launchResult.message || 'Unable to launch this game on the current device.');
+        return;
+      }
       setLaunchMessage(launchResult.message);
       setActiveLaunchModal(game);
       fetchRecent();
