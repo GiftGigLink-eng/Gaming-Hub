@@ -210,7 +210,7 @@ class GamesCatalogService {
 
   // Add custom game entry
   public addCustomGame(userId: string, input: Partial<SupportedGame>): SupportedGame {
-    if (!input.name || input.name.trim().length < 2 || input.name.trim().length > 60) {
+    if (typeof input.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 60) {
       throw new Error('Game name must be between 2 and 60 characters.');
     }
 
@@ -226,7 +226,7 @@ class GamesCatalogService {
       throw new Error('Unsupported game category.');
     }
 
-    const description = (input.description || 'User-added custom mobile game entry.').trim();
+    if (input.description !== undefined && typeof input.description !== 'string') {\n      throw new Error('Game description must be text.');\n    }\n    const description = (input.description || 'User-added custom mobile game entry.').trim();
     if (description.length > 300) {
       throw new Error('Game description cannot exceed 300 characters.');
     }
@@ -248,7 +248,7 @@ class GamesCatalogService {
     const iconUrl = validateOptionalHttpsUrl(input.iconUrl, 'icon');
     const bannerUrl = validateOptionalHttpsUrl(input.bannerUrl, 'banner');
 
-    const packageId = (input.packageId || '').trim();
+    const packageId = (typeof input.packageId === 'string' ? input.packageId : '').trim();
     if (!packageId || !/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(packageId)) {
       throw new Error('Valid Android package name is required (e.g. com.developer.gamename)');
     }
