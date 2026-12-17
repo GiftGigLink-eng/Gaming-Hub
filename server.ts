@@ -380,36 +380,9 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
       return res.status(403).json(authResult);
     }
 
-    // Recent-play history is supplementary: a history write failure must not block free gameplay.
-    const authorizedGame = gamesCatalogService.getGameById(gameId);
-    if (authorizedGame) {
-      try {
-        await firestoreRepo.recordRecentlyPlayed(userId, authorizedGame);
-      } catch (historyError) {
-        console.warn('[GameCatalog] Unable to persist recently played history:', historyError);
-      }
-    }
-
     res.json(authResult);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Game launch authorization failed' });
-  }
-});
-
-// Get recently played games (Protected)
-app.get('/api/games/recent', authenticateDualAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
-    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
-    const games = await firestoreRepo.getRecentlyPlayed(userId);
-    res.json({ success: true, games });
-  } catch {
-    res.status(503).json({
-      success: false,
-      error: 'Unable to load recently played games right now.',
-      code: 'RECENT_GAMES_UNAVAILABLE',
-    });
   }
 });
 
