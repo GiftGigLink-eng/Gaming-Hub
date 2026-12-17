@@ -31,6 +31,10 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 - Complete the outstanding dependency vulnerability remediation and Docker build verification.
 - Verify deployment configuration and production behavior only after explicit deployment approval.
 
+## Android build configuration
+
+The Android WebView host is supplied at build time through the Gradle property or environment variable `GAMING_HUB_WEB_URL`. It must be a valid HTTPS URL. No deployment host is hardcoded into the Android source. If the value is missing, the app displays a configuration message rather than silently loading an obsolete host.
+
 ## Deployment boundary
 
 This branch is not deployed. Do not merge it into `main`, deploy it, or alter production Firebase data without owner approval.
