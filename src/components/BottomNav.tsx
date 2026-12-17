@@ -1,7 +1,7 @@
 import React from 'react';
 import { Gamepad2, Swords, User } from 'lucide-react';
 
-export type TabType = 'hub' | 'sessions' | 'profile';
+export type TabType = 'hub' | 'rooms' | 'profile';
 
 interface BottomNavProps {
   activeTab: TabType;
@@ -19,7 +19,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       icon: Gamepad2,
     },
     {
-      id: 'sessions' as TabType,
+      id: 'rooms' as TabType,
       label: 'Rooms',
       icon: Swords,
     },
