@@ -1,5 +1,4 @@
 import { GameCategory, SupportedGame, LaunchAuthorizationResponse } from '../types.js';
-import { firestoreRepo } from './firestoreRepository.js';
 
 export const INITIAL_GAMES_CATALOG: SupportedGame[] = [
   {
