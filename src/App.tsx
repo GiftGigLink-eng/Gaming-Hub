@@ -81,7 +81,7 @@ export default function App() {
           }
           if (cancelled) return;
           setSelectedRoom(data.room);
-          setActiveTab('sessions');
+          setActiveTab('rooms');
           showToast('Room invitation accepted.', 'success');
         } else {
           const response = await authFetch(roomPath);
@@ -90,7 +90,7 @@ export default function App() {
             throw new Error(data.error || 'This room could not be found.');
           }
           if (cancelled) return;
-          setActiveTab('sessions');
+          setActiveTab('rooms');
           if (data.isPreview) {
             showToast('This is a private room. Join with its room code and PIN, or use a valid invitation link.', 'error');
             return;
@@ -235,7 +235,7 @@ export default function App() {
           )}
 
           {/* TAB 2: LIVE ROOMS */}
-          {activeTab === 'sessions' && (
+          {activeTab === 'rooms' && (
             <div className="space-y-4 animate-in fade-in duration-200">
               <LiveRoomsHub
                 currentUser={currentUser}
