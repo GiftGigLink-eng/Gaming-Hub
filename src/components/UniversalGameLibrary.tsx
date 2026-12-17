@@ -94,6 +94,9 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   };
 
   useEffect(() => {
+    // Clear account-scoped custom and recent games before loading the next account's catalog.
+    setGames([]);
+    setRecentlyPlayed([]);
     fetchGames();
   }, [userId, refreshKey]);
 
