@@ -111,6 +111,8 @@ export interface LaunchAuthorizationResponse {
   authorized: boolean;
   gameId?: string;
   gameName?: string;
+  /** @deprecated Retained for compatibility; free-to-play launch responses never include this. */
+  opportunityId?: string;
   launchMethod?: LaunchMethod;
   launchUri?: string;
   fallbackUrl?: string;
