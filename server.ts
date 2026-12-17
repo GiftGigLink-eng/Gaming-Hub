@@ -406,20 +406,27 @@ app.post('/api/rooms', authenticateDualAuthStrict, async (req: AuthenticatedRequ
     const userId = req.user!.uid;
     const userProfile = await firestoreRepo.getUser(userId);
     const userName = userProfile?.displayName || 'Player';
-    const { gameId, gameTitle, title, visibility, pin, maxParticipants } = req.body;
+    const { gameId, title, visibility, pin, maxParticipants } = req.body || {};
 
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
+    if (typeof gameId !== 'string' || !gameId.trim()) {
+      return res.status(400).json({ success: false, error: 'A supported game is required.', code: 'INVALID_GAME' });
     }
-    if (!title) {
-      return res.status(400).json({ success: false, error: 'title is required' });
+    if (typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ success: false, error: 'Room title is required.' });
+    }
+
+    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+    const selectedGame = gamesCatalogService.getGameById(gameId);
+    if (!selectedGame || (selectedGame.isCustom && selectedGame.addedBy !== userId)) {
+      return res.status(400).json({ success: false, error: 'Select a game from your supported game library.', code: 'INVALID_GAME' });
     }
 
     const result = await firestoreRepo.createRoom(
       userId,
       userName,
       gameId,
-      gameTitle || gameId,
+      selectedGame.name,
       title,
       visibility || 'public',
       pin,
