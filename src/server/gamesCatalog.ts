@@ -192,6 +192,23 @@ class GamesCatalogService {
     return this.games.get(id) || null;
   }
 
+  // Hydrate owner-scoped custom games loaded from persistent storage.
+  public hydrateCustomGames(userId: string, customGames: SupportedGame[]): void {
+    if (!userId) return;
+    const ownedGames = customGames.filter((game) =>
+      game.isCustom === true && game.addedBy === userId && game.id.startsWith('custom_')
+    );
+    this.userCustomGames.set(userId, ownedGames);
+    ownedGames.forEach((game) => this.games.set(game.id, game));
+  }
+
+  public removeCustomGame(userId: string, gameId: string): void {
+    const ownedGames = this.userCustomGames.get(userId) || [];
+    this.userCustomGames.set(userId, ownedGames.filter((game) => game.id !== gameId));
+    const game = this.games.get(gameId);
+    if (game?.isCustom && game.addedBy === userId) this.games.delete(gameId);
+  }
+
   // Add custom game entry
   public addCustomGame(userId: string, input: Partial<SupportedGame>): SupportedGame {
     if (!input.name || input.name.trim().length < 2) {
@@ -238,6 +255,9 @@ class GamesCatalogService {
   ): Promise<LaunchAuthorizationResponse> {
     const game = this.getGameById(gameId);
     if (!game) return { authorized: false, error: `Game ID '${gameId}' was not found in the universal library.` };
+    if (game.isCustom && game.addedBy !== userId) {
+      return { authorized: false, error: 'This custom game is not available to this account.' };
+    }
     this.recordRecentlyPlayed(userId, game.id);
     return {
       authorized: true,
