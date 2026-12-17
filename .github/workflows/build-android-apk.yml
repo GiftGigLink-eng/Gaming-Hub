@@ -109,10 +109,11 @@ jobs:
           ./gradlew --version
 
       - name: Build Debug APK
+        env:
+          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
         run: |
           cd android
-          WEB_APP_URL="${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}"
-          ./gradlew assembleDebug --no-daemon --stacktrace -PGAMING_HUB_WEB_URL="$WEB_APP_URL"
+          ./gradlew assembleDebug --no-daemon --stacktrace -PGAMING_HUB_WEB_URL="$GAMING_HUB_WEB_URL"
 
       - name: Print Debug Keystore SHA-1 & SHA-256 for Firebase Registration
         run: |
