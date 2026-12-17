@@ -64,7 +64,6 @@ class ScreenCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var liveKitRoom: Room? = null
     private var screenAudioCapturer: ScreenAudioCapturer? = null
-    private var captureInternalAudioEnabled = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -87,7 +86,6 @@ class ScreenCaptureService : Service() {
     private fun handleStart(intent: Intent) {
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
         val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
-        captureInternalAudioEnabled = captureAudio
         val notification = createNotification("Transmitting $gameTitle gameplay...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -263,7 +261,6 @@ class ScreenCaptureService : Service() {
             }
             mediaProjection = null
 
-            captureInternalAudioEnabled = false
             Log.i(TAG, "Broadcast stop sequence completed.")
             val payload = JSONObject().put("success", stopError == null)
             if (stopError != null) payload.put("error", stopError)
