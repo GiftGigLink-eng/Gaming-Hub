@@ -164,16 +164,20 @@ class ScreenCaptureService : Service() {
         when (quality.lowercase()) {
             "360p" -> {
                 captureParams = ScreenSharePresets.H360_FPS15.capture
-                videoEncoding = ScreenSharePresets.H360_FPS15.encoding
+                videoEncoding = VideoEncoding(700_000, 15)
             }
             "480p" -> {
                 captureParams = VideoCaptureParameter(854, 480, 15)
-                videoEncoding = VideoEncoding(700_000, 15)
+                videoEncoding = VideoEncoding(1_500_000, 15)
+            }
+            "720p" -> {
+                captureParams = VideoCaptureParameter(1280, 720, 30)
+                videoEncoding = VideoEncoding(2_500_000, 30)
             }
             else -> {
-                // "auto" is capped at 720p/15fps; LiveKit subscribers adapt to available bandwidth.
+                // "auto" uses a 720p/15fps ceiling and a lower bitrate for mobile data efficiency.
                 captureParams = ScreenSharePresets.H720_FPS15.capture
-                videoEncoding = ScreenSharePresets.H720_FPS15.encoding
+                videoEncoding = VideoEncoding(1_800_000, 15)
             }
         }
         room.localParticipant.screenShareTrackCaptureDefaults =
