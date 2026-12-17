@@ -7,8 +7,8 @@ import { PhoneAuthModal } from './components/PhoneAuthModal.js';
 import { BottomNav, TabType } from './components/BottomNav.js';
 import { LiveRoomsHub } from './components/LiveRoomsHub.js';
 import { RoomViewModal } from './components/RoomViewModal.js';
-import { SupportedGame, UserProfile, MatchRoom } from './types.js';
-import { ShieldCheck, Zap, Bell, CheckCircle2, AlertCircle, Phone, Sparkles, ArrowLeft, ChevronRight, Smartphone, Radio, Ticket } from 'lucide-react';
+import { UserProfile, MatchRoom } from './types.js';
+import { ShieldCheck, CheckCircle2, AlertCircle, ChevronRight, Smartphone } from 'lucide-react';
 import { testConnection, authFetch, auth, authManager } from './lib/firebase.js';
 
 export default function App() {
