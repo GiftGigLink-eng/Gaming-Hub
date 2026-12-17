@@ -362,7 +362,7 @@ app.post('/api/games/custom', authenticateDualAuthStrict, async (req: Authentica
   });
 });
 
-// Launch game with shared session authorization (Protected)
+// Free-to-play game launch authorization (Protected)
 app.post('/api/games/launch', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.uid;
