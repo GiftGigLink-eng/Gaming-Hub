@@ -130,6 +130,10 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
       setCreateError('Room title cannot exceed 60 characters.');
       return;
     }
+    if (!createGameId || !games.some((game) => game.id === createGameId)) {
+      setCreateError('Select a supported game before creating a room.');
+      return;
+    }
 
     const selectedGame = games.find((g) => g.id === createGameId);
     const gameTitle = selectedGame?.name || createGameId;
