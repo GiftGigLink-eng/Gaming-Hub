@@ -326,9 +326,9 @@ app.get('/api/games', async (req: Request, res: Response) => {
 // Add custom game entry (Protected)
 app.post('/api/games/custom', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   const userId = req.user!.uid;
-  let newGame: SupportedGame | null = null;
+  const { name, packageId, category, description, iconUrl, bannerUrl } = req.body || {};
+  let newGame: SupportedGame;
   try {
-    const { name, packageId, category, description, iconUrl, bannerUrl } = req.body || {};
     newGame = gamesCatalogService.addCustomGame(userId, {
       name,
       packageId,
@@ -337,17 +337,30 @@ app.post('/api/games/custom', authenticateDualAuthStrict, async (req: Authentica
       iconUrl,
       bannerUrl,
     });
-    await firestoreRepo.saveCustomGame(userId, newGame);
-    res.status(201).json({ success: true, game: newGame, message: `${newGame.name} added to your library.` });
   } catch (err: any) {
-    if (newGame) gamesCatalogService.removeCustomGame(userId, newGame.id);
-    const isValidationError = err instanceof Error && /required|valid|format|min|characters/i.test(err.message);
-    return res.status(isValidationError ? 400 : 503).json({
+    return res.status(400).json({
       success: false,
-      error: isValidationError ? err.message : 'Unable to save this custom game right now.',
-      code: isValidationError ? 'CUSTOM_GAME_VALIDATION_FAILED' : 'CUSTOM_GAME_SAVE_FAILED',
+      error: err.message || 'Custom game details are invalid.',
+      code: 'CUSTOM_GAME_VALIDATION_FAILED',
     });
   }
+
+  try {
+    await firestoreRepo.saveCustomGame(userId, newGame);
+  } catch {
+    gamesCatalogService.removeCustomGame(userId, newGame.id);
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to save this custom game right now.',
+      code: 'CUSTOM_GAME_SAVE_FAILED',
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    game: newGame,
+    message: `${newGame.name} added to your library.`,
+  });
 });
 
 // Launch game with shared session authorization (Protected)
