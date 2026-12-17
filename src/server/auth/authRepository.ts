@@ -1601,7 +1601,7 @@ export class AuthRepository {
       for (const idx of this.memoryEmailIndex.values()) {
         indexOwnerByKey.set(idx.emailKey, idx.userId);
       }
-      for (const [uid, wallet] of this.memoryWallets.entries()) {
+      for (const [uid, wallet] of this.memoryLegacyWallets.entries()) {
         walletBalanceByUid.set(uid, wallet.balance);
       }
       for (const cred of this.memoryCredentialsByUserId.values()) {
