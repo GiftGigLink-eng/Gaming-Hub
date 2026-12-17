@@ -20,6 +20,10 @@ import io.livekit.android.audio.ScreenAudioCapturer
 import io.livekit.android.room.track.LocalAudioTrack
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.ScreenSharePresets
+import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoEncoding
+import io.livekit.android.room.track.VideoTrackPublishDefaults
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import io.livekit.android.room.Room
 import kotlinx.coroutines.CoroutineScope
@@ -153,6 +157,29 @@ class ScreenCaptureService : Service() {
         // Connect room over WebRTC
         room.connect(serverUrl, token)
         Log.i(TAG, "Connected to LiveKit room: ${room.name}")
+
+        // Apply the selected capture resolution and publish bitrate before creating the screen track.
+        val captureParams: VideoCaptureParameter
+        val videoEncoding: VideoEncoding
+        when (quality.lowercase()) {
+            "360p" -> {
+                captureParams = ScreenSharePresets.H360_FPS15.capture
+                videoEncoding = ScreenSharePresets.H360_FPS15.encoding
+            }
+            "480p" -> {
+                captureParams = VideoCaptureParameter(854, 480, 15)
+                videoEncoding = VideoEncoding(700_000, 15)
+            }
+            else -> {
+                // "auto" is capped at 720p/15fps; LiveKit subscribers adapt to available bandwidth.
+                captureParams = ScreenSharePresets.H720_FPS15.capture
+                videoEncoding = ScreenSharePresets.H720_FPS15.encoding
+            }
+        }
+        room.localParticipant.screenShareTrackCaptureDefaults =
+            room.localParticipant.screenShareTrackCaptureDefaults.copy(captureParams = captureParams)
+        room.localParticipant.screenShareTrackPublishDefaults =
+            VideoTrackPublishDefaults(videoEncoding = videoEncoding, simulcast = false)
 
         // Publish screen video through LiveKit's native MediaProjection integration.
         room.localParticipant.setScreenShareEnabled(true, permissionIntent)
