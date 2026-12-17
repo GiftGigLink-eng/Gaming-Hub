@@ -135,9 +135,14 @@ class NativeBroadcasterService {
               handled = true;
               cleanup();
               const timeoutError = 'Timed out waiting for Android screen-capture permission confirmation. No broadcast was marked active.';
+              try {
+                window.GamingHubAndroidBridge?.stopBroadcast?.();
+              } catch {
+                // Best-effort cleanup if native startup completed without returning its event.
+              }
               this.updateState({ isBroadcasting: false, roomId: null, error: timeoutError });
               resolve({ success: false, error: timeoutError, state: this.currentState });
-            }, 3000);
+            }, 60000);
 
             const onStarted = () => {
               if (handled) return;
@@ -160,8 +165,8 @@ class NativeBroadcasterService {
               handled = true;
               cleanup();
               const errMsg = e?.detail?.error || 'MediaProjection permission was denied by user';
-              this.updateState({ error: errMsg });
-              resolve({ success: false, error: errMsg });
+              this.updateState({ isBroadcasting: false, roomId: null, error: errMsg });
+              resolve({ success: false, error: errMsg, state: this.currentState });
             };
 
             const cleanup = () => {
