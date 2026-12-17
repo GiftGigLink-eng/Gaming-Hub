@@ -66,7 +66,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
 
   // Create Room Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createGameId, setCreateGameId] = useState(supportedGames[0]?.id || 'freefire');
+  const [createGameId, setCreateGameId] = useState(supportedGames[0]?.id || '');
   const [createTitle, setCreateTitle] = useState('');
   const [createVisibility, setCreateVisibility] = useState<'public' | 'private'>('public');
   const [createCapacity, setCreateCapacity] = useState<number>(4);
