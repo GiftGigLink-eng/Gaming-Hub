@@ -8,6 +8,7 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 
 - Game launch authorization is based on the authenticated player and the server-side game catalog; it no longer creates, checks, debits, or consumes a paid match-opportunity record.
 - The game library launches installed supported games without asking the player to purchase a pass.
+- Player-added custom games are persisted in owner-scoped Firestore records and are only returned to their owning account.
 - Wallet controls have been removed from the app header and bottom navigation.
 - The main app experience is being simplified around game discovery, live rooms, and player profiles.
 - The account profile endpoint no longer creates a wallet as a side effect.
@@ -27,7 +28,7 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 
 - Run the full CI suite against the final branch head, including TypeScript validation, frontend build, authentication tests, and Firestore emulator tests.
 - Regression tests cover free game-launch authorization, rejection of unknown games, wallet-free account registration/profile responses, and HTTP 410 responses from retired monetization endpoints.
-- Review and remove dormant payment-only components, types, repository methods, and service code once dependency references and tests are confirmed.
+- Finish the remaining dead-code review for legacy payment repository methods and historical data types; they must remain unreachable from V1 player routes.
 - Complete the outstanding dependency vulnerability remediation and Docker build verification.
 - Verify deployment configuration and production behavior only after explicit deployment approval.
 
