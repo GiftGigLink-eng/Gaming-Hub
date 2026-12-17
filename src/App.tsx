@@ -144,8 +144,6 @@ export default function App() {
     };
   }, [isAnyAuthenticated, fetchUserData]);
 
-  const hasActiveSession = false;
-
   return (
     <div className="min-h-screen bg-[#07090E] text-zinc-100 w-full flex justify-center">
       {/* Responsive Mobile-First Shell Frame with Desktop Scaling */}
@@ -153,7 +151,6 @@ export default function App() {
         
         {/* Android Header with Branding & Profile */}
         <AndroidHeader
-          hasActiveSession={hasActiveSession}
           currentUser={currentUser}
           onOpenProfile={() => setActiveTab('profile')}
         />
@@ -343,7 +340,6 @@ export default function App() {
         <BottomNav
           activeTab={activeTab}
           onChangeTab={setActiveTab}
-          hasActiveSession={hasActiveSession}
         />
 
         {/* Phone Authentication Modal */}
