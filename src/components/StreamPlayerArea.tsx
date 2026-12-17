@@ -489,6 +489,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (!stopResult.success) {
         throw new Error(stopResult.error || 'Android did not confirm broadcast shutdown.');
       }
+      setIsAndroidBroadcasting(false);
       const broadcastRes = await authFetch(`/api/rooms/${room.id}/broadcast`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
