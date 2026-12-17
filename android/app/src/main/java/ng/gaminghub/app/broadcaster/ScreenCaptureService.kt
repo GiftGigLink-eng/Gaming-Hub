@@ -201,40 +201,54 @@ class ScreenCaptureService : Service() {
     }
 
     private fun handleStop() {
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-            audioRecord = null
+        serviceScope.launch {
+            var stopError: String? = null
+            try {
+                try {
+                    audioRecord?.stop()
+                } catch (_: Exception) {
+                    // Recorder may already be stopped.
+                }
+                audioRecord?.release()
+                audioRecord = null
 
-            internalAudioTrack?.stop()
-            internalAudioTrack = null
+                internalAudioTrack?.stop()
+                internalAudioTrack = null
 
-            serviceScope.launch {
                 try {
                     liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
                 } catch (e: Exception) {
+                    stopError = e.message ?: "Unable to disable screen sharing."
                     Log.w(TAG, "Error disabling screen share: ${e.message}")
                 } finally {
                     liveKitRoom?.disconnect()
                     liveKitRoom = null
                 }
+
+                mediaProjection?.stop()
+                mediaProjection = null
+                Log.i(TAG, "Broadcast terminated and media resources released.")
+            } catch (e: Exception) {
+                stopError = e.message ?: "Error cleaning up broadcast resources."
+                Log.e(TAG, "Error cleaning up broadcast resources: ${e.message}", e)
+            } finally {
+                val payload = JSONObject().put("success", stopError == null)
+                if (stopError != null) payload.put("error", stopError)
+                eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
-
-            mediaProjection?.stop()
-            mediaProjection = null
-
-            Log.i(TAG, "Broadcast terminated and all media resources cleanly released.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error cleaning up broadcast resources: ${e.message}", e)
-        } finally {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
         }
     }
 
     override fun onDestroy() {
+        try {
+            audioRecord?.release()
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+            // Best-effort release if Android destroys the service unexpectedly.
+        }
         serviceScope.cancel()
-        handleStop()
         super.onDestroy()
     }
 
