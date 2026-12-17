@@ -51,6 +51,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   useEffect(() => {
     if (supportedGames.length > 0) {
       setGames(supportedGames);
+      setCreateGameId((current) => current || supportedGames[0].id);
     } else {
       authFetch('/api/games')
         .then((res) => res.json())
