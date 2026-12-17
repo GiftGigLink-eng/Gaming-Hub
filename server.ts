@@ -478,7 +478,7 @@ app.get('/api/rooms/:roomId', async (req: Request, res: Response) => {
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split('Bearer ')[1]?.trim();
         if (token) {
-          const verified = await verifyFirebaseIdToken(token);
+          const verified = await verifyDualToken(token);
           if (verified) callerUid = verified.uid;
         }
       }
