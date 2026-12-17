@@ -51,15 +51,22 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   useEffect(() => {
     if (supportedGames.length > 0) {
       setGames(supportedGames);
-      setCreateGameId((current) => current || supportedGames[0].id);
+      setCreateGameId((current) =>
+        supportedGames.some((game) => game.id === current) ? current : supportedGames[0].id
+      );
     } else {
+      // Clear account-scoped custom games before fetching the next signed-in player's catalog.
+      setGames([]);
+      setCreateGameId('');
       authFetch('/api/games')
         .then((res) => res.json())
         .then((data) => {
           if (data.success && Array.isArray(data.games)) {
             setGames(data.games);
             if (data.games.length > 0) {
-              setCreateGameId((current) => current || data.games[0].id);
+              setCreateGameId((current) =>
+                data.games.some((game: SupportedGame) => game.id === current) ? current : data.games[0].id
+              );
             }
           }
         })
