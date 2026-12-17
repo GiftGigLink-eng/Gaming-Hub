@@ -217,7 +217,6 @@ app.get('/api/auth/status', (_req: Request, res: Response) => {
       'GET /api/auth/user',
       'POST /api/games/custom',
       'POST /api/games/launch',
-      'GET /api/games/recent',
       'POST /api/rooms/:roomId/livekit-token',
     ],
   });
