@@ -111,10 +111,6 @@ export interface LaunchAuthorizationResponse {
   authorized: boolean;
   gameId?: string;
   gameName?: string;
-  sessionId?: string;
-  opportunityId?: string;
-  opportunityStatus?: OpportunityStatus;
-  remainingSeconds?: number;
   launchMethod?: LaunchMethod;
   launchUri?: string;
   fallbackUrl?: string;
