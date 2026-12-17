@@ -217,6 +217,7 @@ app.get('/api/auth/status', (_req: Request, res: Response) => {
       'GET /api/auth/user',
       'POST /api/games/custom',
       'POST /api/games/launch',
+      'GET /api/games/recent',
       'POST /api/rooms/:roomId/livekit-token',
     ],
   });
@@ -383,6 +384,11 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Game launch authorization failed' });
   }
+});
+
+// Legacy compatibility read endpoint. Current clients keep recent games on-device to avoid database I/O.
+app.get('/api/games/recent', authenticateDualAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, games: [] });
 });
 
 // Android discovery & runtime technical explanation
