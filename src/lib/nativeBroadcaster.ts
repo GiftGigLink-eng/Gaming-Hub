@@ -144,20 +144,30 @@ class NativeBroadcasterService {
               resolve({ success: false, error: timeoutError, state: this.currentState });
             }, 60000);
 
-            const onStarted = () => {
+            const onStarted = (event: Event) => {
               if (handled) return;
               handled = true;
               cleanup();
+              const detail = (event as CustomEvent).detail || {};
+              const audioEnabled = typeof detail.audioEnabled === 'boolean'
+                ? detail.audioEnabled
+                : options.captureInternalAudio;
               this.updateState({
                 isBroadcasting: true,
                 roomId: options.roomId,
                 quality: options.quality,
                 bitrateKbps: targetBitrate,
-                internalAudioActive: options.captureInternalAudio,
+                internalAudioActive: audioEnabled,
                 screenPermissionGranted: true,
                 error: null,
               });
-              resolve({ success: true, message: 'Android gameplay broadcast active', state: this.currentState });
+              resolve({
+                success: true,
+                message: audioEnabled
+                  ? 'Android gameplay broadcast active with internal audio.'
+                  : 'Android gameplay broadcast active in video-only mode; internal audio permission or support is unavailable.',
+                state: this.currentState,
+              });
             };
 
             const onDenied = (e: any) => {
