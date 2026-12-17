@@ -359,6 +359,9 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
       return res.status(400).json({ success: false, error: 'gameId is required' });
     }
 
+    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+
     const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId);
     if (!authResult.authorized) {
       return res.status(403).json(authResult);
