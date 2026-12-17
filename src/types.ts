@@ -66,24 +66,6 @@ export interface GamingSession {
   remainingSeconds?: number;
 }
 
-export interface PaystackInitResponse {
-  success: boolean;
-  authorizationUrl?: string;
-  accessCode?: string;
-  reference: string;
-  amount: number;
-  message?: string;
-}
-
-export interface PaystackVerifyResponse {
-  success: boolean;
-  reference: string;
-  amount: number;
-  newBalance: number;
-  message: string;
-  alreadyProcessed?: boolean;
-}
-
 // Universal Game Library Types
 export type GameCategory =
   | 'All'
