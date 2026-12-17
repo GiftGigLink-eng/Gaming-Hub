@@ -83,7 +83,7 @@ export default function App() {
           setActiveTab('sessions');
           showToast('Room invitation accepted.', 'success');
         } else {
-          const response = await fetch(roomPath);
+          const response = await authFetch(roomPath);
           const data = await response.json();
           if (!response.ok || !data.success || !data.room) {
             throw new Error(data.error || 'This room could not be found.');
