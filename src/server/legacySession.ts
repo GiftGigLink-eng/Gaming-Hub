@@ -10,7 +10,7 @@ import { AuthenticatedRequest } from './firebaseAdmin.js';
 export async function legacySessionStartHandler(_req: AuthenticatedRequest, res: Response) {
   return res.status(410).json({
     success: false,
-    error: 'The 1-hour hourly gaming session endpoint is permanently retired. Gaming Hub operates exclusively on the Match Opportunity model (₦100/match). This endpoint does not deduct funds or create sessions.',
+    error: 'Paid and timed gaming sessions are retired. Gaming Hub V1 is free-to-play and uses live rooms without entry fees.',
     code: 'LEGACY_SESSION_ENDPOINT_RETIRED',
     stage: 'Stage 3.1 Safety Cleanup',
   });
