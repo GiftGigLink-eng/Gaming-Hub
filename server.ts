@@ -367,9 +367,9 @@ app.post('/api/games/custom', authenticateDualAuthStrict, async (req: Authentica
 app.post('/api/games/launch', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.uid;
-    const { gameId } = req.body;
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
+    const { gameId } = req.body || {};
+    if (typeof gameId !== 'string' || !gameId.trim()) {
+      return res.status(400).json({ success: false, error: 'A valid gameId is required.' });
     }
 
     const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
@@ -380,6 +380,16 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
       return res.status(403).json(authResult);
     }
 
+    // Recent-play history is supplementary: a history write failure must not block free gameplay.
+    const authorizedGame = gamesCatalogService.getGameById(gameId);
+    if (authorizedGame) {
+      try {
+        await firestoreRepo.recordRecentlyPlayed(userId, authorizedGame);
+      } catch (historyError) {
+        console.warn('[GameCatalog] Unable to persist recently played history:', historyError);
+      }
+    }
+
     res.json(authResult);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Game launch authorization failed' });
@@ -387,10 +397,20 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
 });
 
 // Get recently played games (Protected)
-app.get('/api/games/recent', authenticateDualAuth, (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user!.uid;
-  const games = gamesCatalogService.getRecentlyPlayed(userId);
-  res.json({ success: true, games });
+app.get('/api/games/recent', authenticateDualAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.uid;
+    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+    const games = await firestoreRepo.getRecentlyPlayed(userId);
+    res.json({ success: true, games });
+  } catch {
+    res.status(503).json({
+      success: false,
+      error: 'Unable to load recently played games right now.',
+      code: 'RECENT_GAMES_UNAVAILABLE',
+    });
+  }
 });
 
 // Android discovery & runtime technical explanation
