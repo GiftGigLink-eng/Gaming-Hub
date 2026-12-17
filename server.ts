@@ -26,7 +26,7 @@ import {
   AuthenticatedRequest,
   verifyFirebaseIdToken,
 } from './src/server/firebaseAdmin.js';
-import { authenticateDualAuth, authenticateDualAuthStrict } from './src/server/auth/authMiddleware.js';
+import { authenticateDualAuth, authenticateDualAuthStrict, verifyDualToken } from './src/server/auth/authMiddleware.js';
 import { livekitService, LiveKitCredentialsMissingError, UnauthorizedStreamHostError } from './src/server/livekitService.js';
 import { PrivateRoomPreview, SupportedGame } from './src/types.js';
 import {
@@ -297,7 +297,7 @@ app.get('/api/games', async (req: Request, res: Response) => {
   if (authHeader && authHeader.startsWith('Bearer ')) {
     try {
       const token = authHeader.substring(7).trim();
-      const verified = await verifyFirebaseIdToken(token);
+      const verified = await verifyDualToken(token);
       userId = verified.uid;
     } catch {
       // If token is invalid or unprovided, catalog is served publicly without custom user data
