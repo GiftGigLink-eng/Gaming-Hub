@@ -420,6 +420,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
     setIsStartingAndroidBroadcast(true);
     setAndroidBroadcastError(null);
     setAndroidBroadcastSuccess(null);
+    let nativeStarted = false;
 
     try {
       // 1. Request secure publisher token from server
@@ -446,6 +447,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (!nativeResult.success) {
         throw new Error(nativeResult.error || 'Android screen capture initiation failed.');
       }
+      nativeStarted = true;
 
       // 3. Mark broadcast live in Firestore room state
       const broadcastRes = await authFetch(`/api/rooms/${room.id}/broadcast`, {
@@ -458,13 +460,20 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         }),
       });
       const broadcastData = await broadcastRes.json();
-      if (broadcastData.room && onRoomUpdated) {
+      if (!broadcastRes.ok || !broadcastData.success || !broadcastData.room) {
+        throw new Error(broadcastData.error || 'The room did not confirm the broadcast state.');
+      }
+      if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
 
       setIsAndroidBroadcasting(true);
       setAndroidBroadcastSuccess('Android gameplay broadcast active. Foreground service running.');
     } catch (err: any) {
+      if (nativeStarted) {
+        await nativeBroadcaster.stopNativeBroadcast().catch(() => {});
+      }
+      setIsAndroidBroadcasting(false);
       setAndroidBroadcastError(err.message || 'Error starting Android gameplay broadcast.');
     } finally {
       setIsStartingAndroidBroadcast(false);
@@ -476,7 +485,10 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
     setIsStartingAndroidBroadcast(true);
     setAndroidBroadcastError(null);
     try {
-      await nativeBroadcaster.stopNativeBroadcast();
+      const stopResult = await nativeBroadcaster.stopNativeBroadcast();
+      if (!stopResult.success) {
+        throw new Error(stopResult.error || 'Android did not confirm broadcast shutdown.');
+      }
       const broadcastRes = await authFetch(`/api/rooms/${room.id}/broadcast`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -487,7 +499,10 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         }),
       });
       const broadcastData = await broadcastRes.json();
-      if (broadcastData.room && onRoomUpdated) {
+      if (!broadcastRes.ok || !broadcastData.success || !broadcastData.room) {
+        throw new Error(broadcastData.error || 'The room did not confirm that broadcasting stopped.');
+      }
+      if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
       setIsAndroidBroadcasting(false);
