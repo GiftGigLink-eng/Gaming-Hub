@@ -222,18 +222,16 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
     }
 
     try {
-      const res = await authFetch(`/api/rooms/${room.id}/join`, {
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(room.id)}/join`, {
         method: 'POST',
       });
       const data = await res.json();
-      if (data.success && data.room) {
-        onSelectRoom(data.room);
-      } else {
-        // Fallback to viewing room even if already participant
-        onSelectRoom(room);
+      if (!res.ok || !data.success || !data.room) {
+        throw new Error(data.error || 'Unable to join this room. Please refresh and try again.');
       }
-    } catch (err) {
-      onSelectRoom(room);
+      onSelectRoom(data.room);
+    } catch (err: any) {
+      setError(err.message || 'Unable to join this room. Please check your connection and try again.');
     }
   };
 
