@@ -58,8 +58,8 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
         .then((data) => {
           if (data.success && Array.isArray(data.games)) {
             setGames(data.games);
-            if (data.games.length > 0 && !createGameId) {
-              setCreateGameId(data.games[0].id);
+            if (data.games.length > 0) {
+              setCreateGameId((current) => current || data.games[0].id);
             }
           }
         })
