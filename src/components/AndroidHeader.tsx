@@ -3,13 +3,11 @@ import { Gamepad2, User } from 'lucide-react';
 import { UserProfile } from '../types.js';
 
 interface AndroidHeaderProps {
-  hasActiveSession: boolean;
   currentUser?: UserProfile | null;
   onOpenProfile?: () => void;
 }
 
 export const AndroidHeader: React.FC<AndroidHeaderProps> = ({
-  hasActiveSession,
   currentUser,
   onOpenProfile,
 }) => {
@@ -30,12 +28,6 @@ export const AndroidHeader: React.FC<AndroidHeaderProps> = ({
               <span className="font-black text-sm tracking-wider text-white">
                 GAMING HUB
               </span>
-              {hasActiveSession && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-500/30 px-2 py-0.5 rounded-full">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  Live Match
-                </span>
-              )}
             </div>
             <p className="text-[10px] text-zinc-400 font-medium tracking-tight">
               Free-to-play gaming
