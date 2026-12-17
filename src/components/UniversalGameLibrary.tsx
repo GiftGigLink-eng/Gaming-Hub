@@ -74,6 +74,17 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           installationStatus: androidBridge.getInstallationStatus(g.packageId),
         }));
         setGames(hydrated);
+        // Keep the small recent-games list on this device to avoid extra Firestore reads/writes.
+        try {
+          const stored = window.localStorage.getItem(`gh_recent_games_${userId}`);
+          const recentIds: unknown = stored ? JSON.parse(stored) : [];
+          const ids = Array.isArray(recentIds)
+            ? recentIds.filter((id): id is string => typeof id === 'string').slice(0, 5)
+            : [];
+          setRecentlyPlayed(ids.map((id) => hydrated.find((game: SupportedGame) => game.id === id)).filter(Boolean) as SupportedGame[]);
+        } catch {
+          setRecentlyPlayed([]);
+        }
       }
     } catch (err) {
       console.error('Failed to load games catalog:', err);
@@ -82,23 +93,8 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
     }
   };
 
-  // Fetch recently played (requires auth)
-  const fetchRecent = async () => {
-    try {
-      const res = await authFetch('/api/games/recent');
-      if (res.status === 401) return;
-      const data = await res.json();
-      if (data.success && data.games) {
-        setRecentlyPlayed(data.games);
-      }
-    } catch (err) {
-      console.error('Failed to load recently played games:', err);
-    }
-  };
-
   useEffect(() => {
     fetchGames();
-    fetchRecent();
   }, [userId, refreshKey]);
 
   // Filtered games
@@ -171,7 +167,15 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
       }
       setLaunchMessage(launchResult.message);
       setActiveLaunchModal(game);
-      fetchRecent();
+      setRecentlyPlayed((previous) => {
+        const next = [game, ...previous.filter((item) => item.id !== game.id)].slice(0, 5);
+        try {
+          window.localStorage.setItem(`gh_recent_games_${userId}`, JSON.stringify(next.map((item) => item.id)));
+        } catch {
+          // Recent-game history is optional when device storage is unavailable.
+        }
+        return next;
+      });
       if (onGameLaunched) onGameLaunched(game.name, launchResult.message);
     } catch (err: any) {
       setLaunchError('Launch error: ' + err.message);
