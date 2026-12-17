@@ -155,6 +155,29 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!roomId) return;
 
     let unsubscribe: (() => void) | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+    const refreshMessagesFromApi = async () => {
+      try {
+        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages`);
+        const data = await response.json();
+        if (response.ok && data.success && Array.isArray(data.messages)) {
+          setMessages(data.messages);
+          setTimeout(scrollToBottom, 50);
+        }
+      } catch (error) {
+        console.warn('[RoomViewModal] chat API fallback unavailable:', error);
+      }
+    };
+
+    const startApiFallback = () => {
+      if (fallbackInterval) return;
+      void refreshMessagesFromApi();
+      fallbackInterval = setInterval(() => {
+        void refreshMessagesFromApi();
+      }, 4000);
+    };
+
     try {
       const messagesRef = collection(db, 'rooms', roomId, 'messages');
       const q = query(messagesRef, orderBy('createdAt', 'asc'), limit(100));
@@ -169,26 +192,19 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
           setMessages(list);
           setTimeout(scrollToBottom, 50);
         },
-        async (error) => {
-          console.warn('[onSnapshot fallback to API poll]:', error.message);
-          try {
-            const res = await authFetch(`/api/rooms/${roomId}/messages`);
-            const data = await res.json();
-            if (data.success && Array.isArray(data.messages)) {
-              setMessages(data.messages);
-              setTimeout(scrollToBottom, 50);
-            }
-          } catch (e) {
-            // silent fallback
-          }
+        (error) => {
+          console.warn('[RoomViewModal] Firestore chat listener unavailable; using authenticated API polling:', error.message);
+          startApiFallback();
         }
       );
     } catch (err: any) {
-      console.warn('[RoomViewModal] onSnapshot setup error:', err);
+      console.warn('[RoomViewModal] Firestore chat listener setup failed; using authenticated API polling:', err);
+      startApiFallback();
     }
 
     return () => {
       if (unsubscribe) unsubscribe();
+      if (fallbackInterval) clearInterval(fallbackInterval);
     };
   }, [roomId]);
 
