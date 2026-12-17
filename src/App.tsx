@@ -24,6 +24,13 @@ export default function App() {
 
   const [selectedRoom, setSelectedRoom] = useState<MatchRoom | null>(null);
 
+  const handleRoomUpdated = useCallback((updatedRoom: MatchRoom | null) => {
+    setSelectedRoom(updatedRoom);
+  }, []);
+  const handleCloseRoom = useCallback(() => {
+    setSelectedRoom(null);
+  }, []);
+
   // Parse room invite URL parameter (?room=rm_...&token=...)
   useEffect(() => {
     try {
@@ -33,7 +40,7 @@ export default function App() {
 
       if (roomCode) {
         if (token) {
-          authFetch(`/api/rooms/${roomCode}/invitations/redeem`, {
+          authFetch(`/api/rooms/${encodeURIComponent(roomCode)}/invitations/redeem`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ token }),
@@ -45,7 +52,7 @@ export default function App() {
                 setActiveTab('sessions');
                 showToast('Successfully redeemed room invitation!', 'success');
               } else {
-                fetch(`/api/rooms/${roomCode}`)
+                fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
                   .then((res) => res.json())
                   .then((d) => {
                     if (d.success && d.room) {
@@ -57,7 +64,7 @@ export default function App() {
               }
             })
             .catch(() => {
-              fetch(`/api/rooms/${roomCode}`)
+              fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
                 .then((res) => res.json())
                 .then((d) => {
                   if (d.success && d.room) {
@@ -68,7 +75,7 @@ export default function App() {
                 .catch(() => {});
             });
         } else {
-          fetch(`/api/rooms/${roomCode}`)
+          fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
             .then((res) => res.json())
             .then((data) => {
               if (data.success && data.room) {
@@ -375,8 +382,8 @@ export default function App() {
           <RoomViewModal
             room={selectedRoom}
             currentUser={currentUser}
-            onClose={() => setSelectedRoom(null)}
-            onRoomUpdated={(updated) => setSelectedRoom(updated)}
+            onClose={handleCloseRoom}
+            onRoomUpdated={handleRoomUpdated}
           />
         )}
 
