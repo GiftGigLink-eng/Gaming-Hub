@@ -205,23 +205,42 @@ class NativeBroadcasterService {
    */
   public async stopNativeBroadcast(): Promise<NativeBroadcastResult> {
     if (this.isNativeAndroid() && window.GamingHubAndroidBridge?.stopBroadcast) {
-      try {
-        const rawResult = window.GamingHubAndroidBridge.stopBroadcast();
-        const result = JSON.parse(rawResult);
-        if (!result.success) {
-          const error = result.error || 'Android broadcast service did not confirm shutdown.';
-          this.updateState({ error });
-          return { success: false, error, state: this.currentState };
+      return new Promise<NativeBroadcastResult>((resolve) => {
+        let handled = false;
+        const finish = (result: NativeBroadcastResult) => {
+          if (handled) return;
+          handled = true;
+          clearTimeout(timer);
+          window.removeEventListener('gaminghub:native_broadcast_stopped', onStopped);
+          if (result.success) {
+            this.updateState({ isBroadcasting: false, roomId: null, error: null });
+            resolve({ ...result, state: this.currentState });
+          } else {
+            this.updateState({ error: result.error || 'Android broadcast shutdown was not confirmed.' });
+            resolve({ ...result, state: this.currentState });
+          }
+        };
+        const onStopped = (event: Event) => {
+          const detail = (event as CustomEvent).detail || {};
+          finish(detail.success === false
+            ? { success: false, error: detail.error || 'Android could not fully release broadcast resources.' }
+            : { success: true, message: 'Broadcast stopped and resources released' });
+        };
+        const timer = setTimeout(() => {
+          finish({ success: false, error: 'Timed out waiting for Android to confirm broadcast shutdown.' });
+        }, 10000);
+
+        window.addEventListener('gaminghub:native_broadcast_stopped', onStopped);
+        try {
+          const rawResult = window.GamingHubAndroidBridge!.stopBroadcast();
+          const result = JSON.parse(rawResult);
+          if (!result.success) {
+            finish({ success: false, error: result.error || 'Android rejected the broadcast stop request.' });
+          }
+        } catch (err: any) {
+          finish({ success: false, error: err.message || 'Unable to request Android broadcast shutdown.' });
         }
-        this.updateState({
-          isBroadcasting: false,
-          roomId: null,
-          error: null,
-        });
-        return { success: true, message: 'Broadcast stopped and resources released', state: this.currentState };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
+      });
     }
 
     this.updateState({
