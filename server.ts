@@ -478,8 +478,13 @@ app.get('/api/rooms/:roomId', async (req: Request, res: Response) => {
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split('Bearer ')[1]?.trim();
         if (token) {
-          const verified = await verifyDualToken(token);
-          if (verified) callerUid = verified.uid;
+          try {
+            const verified = await verifyDualToken(token);
+            callerUid = verified.uid;
+          } catch {
+            // Invalid or expired optional credentials receive only the sanitized private-room preview.
+            callerUid = null;
+          }
         }
       }
 
