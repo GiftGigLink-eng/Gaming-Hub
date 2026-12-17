@@ -231,18 +231,22 @@ class GamesCatalogService {
       throw new Error('Game description cannot exceed 300 characters.');
     }
 
-    const iconUrl = (input.iconUrl || '').trim();
-    if (iconUrl) {
-      let parsedIconUrl: URL;
+    const validateOptionalHttpsUrl = (value: string | undefined, fieldName: string): string => {
+      const candidate = (value || '').trim();
+      if (!candidate) return '';
+      let parsed: URL;
       try {
-        parsedIconUrl = new URL(iconUrl);
+        parsed = new URL(candidate);
       } catch {
-        throw new Error('Game icon URL must be a valid HTTPS URL.');
+        throw new Error(`Game ${fieldName} URL must be a valid HTTPS URL.`);
       }
-      if (parsedIconUrl.protocol !== 'https:') {
-        throw new Error('Game icon URL must be a valid HTTPS URL.');
+      if (parsed.protocol !== 'https:') {
+        throw new Error(`Game ${fieldName} URL must be a valid HTTPS URL.`);
       }
-    }
+      return candidate;
+    };
+    const iconUrl = validateOptionalHttpsUrl(input.iconUrl, 'icon');
+    const bannerUrl = validateOptionalHttpsUrl(input.bannerUrl, 'banner');
 
     const packageId = (input.packageId || '').trim();
     if (!packageId || !/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(packageId)) {
@@ -256,7 +260,7 @@ class GamesCatalogService {
       packageId,
       category: input.category || 'Custom',
       iconUrl: iconUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=150&auto=format&fit=crop&q=80',
-      bannerUrl: input.bannerUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop&q=80',
+      bannerUrl: bannerUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop&q=80',
       description,
       launchMethod: 'android_intent',
       intentUri: `intent://#Intent;package=${packageId};action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end`,
