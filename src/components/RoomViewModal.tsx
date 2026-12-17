@@ -162,20 +162,15 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
   const sendViewerLeave = useCallback(() => {
     if (!roomId || !currentUser) return;
     try {
-      // Use navigator.sendBeacon or fetch with keepalive to ensure clean disconnect
-      const token = (currentUser as any)?.accessToken || '';
-      const payload = JSON.stringify({});
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      fetch(`/api/rooms/${roomId}/viewers/leave`, {
+      // authFetch attaches the active Gaming Hub or Firebase token before sending the keepalive request.
+      void authFetch(`/api/rooms/${encodeURIComponent(roomId)}/viewers/leave`, {
         method: 'POST',
-        headers,
-        body: payload,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
         keepalive: true,
       }).catch(() => {});
-    } catch (e) {
-      // silent catch on exit
+    } catch {
+      // Best-effort cleanup during page exit.
     }
   }, [roomId, currentUser]);
 
