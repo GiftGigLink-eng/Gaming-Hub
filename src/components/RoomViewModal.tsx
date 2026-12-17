@@ -288,7 +288,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
   };
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}?room=${currentRoom.id}`;
+    const url = `${window.location.origin}?room=${encodeURIComponent(currentRoom.id)}`;
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -554,7 +554,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
                 type="button"
                 onClick={handleCopyLink}
                 className="p-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-emerald-500/50 text-zinc-300 hover:text-white transition-all cursor-pointer"
-                title="Copy Invite Link"
+                title="Copy Room Link"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
               </button>
