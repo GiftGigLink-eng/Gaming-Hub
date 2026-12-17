@@ -24,6 +24,8 @@ import {
 import { MatchRoom, SupportedGame, UserProfile } from '../types.js';
 import { authFetch } from '../lib/firebase.js';
 
+const EMPTY_SUPPORTED_GAMES: SupportedGame[] = [];
+
 interface LiveRoomsHubProps {
   currentUser: UserProfile | null;
   supportedGames?: SupportedGame[];
@@ -33,7 +35,7 @@ interface LiveRoomsHubProps {
 
 export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   currentUser,
-  supportedGames = [],
+  supportedGames = EMPTY_SUPPORTED_GAMES,
   onSelectRoom,
   onOpenAuth,
 }) => {
