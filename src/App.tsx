@@ -214,7 +214,7 @@ export default function App() {
                 userId={currentUser?.id || ''}
                 onOpenAddCustomGame={() => setIsAddCustomGameOpen(true)}
                 onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)}
-                onGameLaunched={(game) => showToast(`Dispatched intent for ${game}!`, 'success')}
+                onGameLaunched={(game, message) => showToast(message || `Launch request processed for ${game}.`, 'success')}
               />
 
               {/* Understated Policy Note */}
