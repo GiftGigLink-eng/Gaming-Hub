@@ -155,7 +155,7 @@ class GamesCatalogService {
 
   // Get all games with optional search filter and category
   public getAllGames(userId?: string, query?: string, category?: string): SupportedGame[] {
-    const list: SupportedGame[] = Array.from(this.games.values());
+    const list: SupportedGame[] = INITIAL_GAMES_CATALOG.map((game) => ({ ...game }));
 
     // Merge in user custom games
     if (userId && this.userCustomGames.has(userId)) {
