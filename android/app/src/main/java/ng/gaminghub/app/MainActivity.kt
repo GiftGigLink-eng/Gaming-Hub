@@ -1,6 +1,8 @@
 package ng.gaminghub.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -9,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -39,6 +42,49 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private val isSignInInProgress = AtomicBoolean(false)
+
+    /**
+     * Request audio-capture permission before MediaProjection when the player opted in.
+     * If permission is denied, continue with video-only broadcast rather than failing the stream.
+     */
+    fun requestBroadcastStart() {
+        val options = GamingHubBridge.pendingBroadcastOptions
+        val wantsInternalAudio = options?.optBoolean("captureInternalAudio", true) ?: false
+        if (wantsInternalAudio &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                GamingHubBridge.REQUEST_RECORD_AUDIO
+            )
+        } else {
+            launchScreenCaptureConsent()
+        }
+    }
+
+    private fun launchScreenCaptureConsent() {
+        val projectionManager = getSystemService(MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+        startActivityForResult(projectionManager.createScreenCaptureIntent(), GamingHubBridge.REQUEST_MEDIA_PROJECTION)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != GamingHubBridge.REQUEST_RECORD_AUDIO) return
+
+        if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+            GamingHubBridge.pendingBroadcastOptions?.put("captureInternalAudio", false)
+            dispatchObserverEvent(
+                "gaminghub:native_broadcast_audio_unavailable",
+                JSONObject().put("reason", "RECORD_AUDIO permission was not granted; continuing with video only.")
+            )
+        }
+        launchScreenCaptureConsent()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
