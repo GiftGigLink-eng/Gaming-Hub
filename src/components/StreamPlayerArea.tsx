@@ -328,7 +328,21 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       });
 
       lkRoom.on(RoomEvent.Reconnected, () => {
-        setPlayerState(hasActiveVideoTrack ? 'playing' : 'waiting_host');
+        let activeVideoFound = false;
+        lkRoom.remoteParticipants.forEach((participant: RemoteParticipant) => {
+          participant.trackPublications.forEach((publication: RemoteTrackPublication) => {
+            if (publication.track?.kind === Track.Kind.Video) {
+              activeVideoFound = true;
+              if (videoElementRef.current) {
+                publication.track.attach(videoElementRef.current);
+                currentPublicationRef.current = publication;
+                applyQuality(publication, selectedQuality);
+              }
+            }
+          });
+        });
+        setHasActiveVideoTrack(activeVideoFound);
+        setPlayerState(activeVideoFound ? 'playing' : 'waiting_host');
       });
 
       lkRoom.on(RoomEvent.Disconnected, () => {
