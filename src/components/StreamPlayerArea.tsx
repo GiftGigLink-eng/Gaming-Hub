@@ -504,7 +504,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       }
 
       setIsAndroidBroadcasting(true);
-      setAndroidBroadcastSuccess('Android gameplay broadcast active. Foreground service running.');
+      setAndroidBroadcastSuccess(nativeResult.message || 'Android gameplay broadcast active. Foreground service running.');
     } catch (err: any) {
       if (nativeStarted) {
         await nativeBroadcaster.stopNativeBroadcast().catch(() => {});
