@@ -996,6 +996,9 @@ export async function runAllTests() {
     // 2. Simulated Android JavascriptInterface injection
     let nativeCaptureInitiated = false;
     (globalThis as any).window = (globalThis as any).window || {};
+    const nativeEventTarget = new EventTarget();
+    (globalThis as any).window.addEventListener = nativeEventTarget.addEventListener.bind(nativeEventTarget);
+    (globalThis as any).window.removeEventListener = nativeEventTarget.removeEventListener.bind(nativeEventTarget);
     (globalThis as any).window.GamingHubAndroidBridge = {
       isSupported: () => true,
       startBroadcast: (optionsJson: string) => {
@@ -1003,6 +1006,7 @@ export async function runAllTests() {
         const opts = JSON.parse(optionsJson);
         assert.strictEqual(opts.roomId, 'rm_mock_android');
         assert.strictEqual(opts.quality, '720p');
+        queueMicrotask(() => nativeEventTarget.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_started', { detail: { active: true } })));
         return JSON.stringify({ success: true });
       },
       stopBroadcast: () => JSON.stringify({ success: true }),
