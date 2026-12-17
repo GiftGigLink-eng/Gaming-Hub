@@ -134,16 +134,9 @@ class NativeBroadcasterService {
               if (handled) return;
               handled = true;
               cleanup();
-              this.updateState({
-                isBroadcasting: true,
-                roomId: options.roomId,
-                quality: options.quality,
-                bitrateKbps: targetBitrate,
-                internalAudioActive: options.captureInternalAudio,
-                screenPermissionGranted: true,
-                error: null,
-              });
-              resolve({ success: true, message: 'Android gameplay broadcast initiated', state: this.currentState });
+              const timeoutError = 'Timed out waiting for Android screen-capture permission confirmation. No broadcast was marked active.';
+              this.updateState({ isBroadcasting: false, roomId: null, error: timeoutError });
+              resolve({ success: false, error: timeoutError, state: this.currentState });
             }, 3000);
 
             const onStarted = () => {
@@ -210,6 +203,11 @@ class NativeBroadcasterService {
       try {
         const rawResult = window.GamingHubAndroidBridge.stopBroadcast();
         const result = JSON.parse(rawResult);
+        if (!result.success) {
+          const error = result.error || 'Android broadcast service did not confirm shutdown.';
+          this.updateState({ error });
+          return { success: false, error, state: this.currentState };
+        }
         this.updateState({
           isBroadcasting: false,
           roomId: null,
