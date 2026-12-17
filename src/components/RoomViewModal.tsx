@@ -159,7 +159,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
 
     const refreshMessagesFromApi = async () => {
       try {
-        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages`);
+        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages?limit=100`);
         const data = await response.json();
         if (response.ok && data.success && Array.isArray(data.messages)) {
           setMessages(data.messages);
