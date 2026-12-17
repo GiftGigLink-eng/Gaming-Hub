@@ -175,7 +175,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
       void refreshMessagesFromApi();
       fallbackInterval = setInterval(() => {
         void refreshMessagesFromApi();
-      }, 4000);
+      }, 8000);
     };
 
     try {
