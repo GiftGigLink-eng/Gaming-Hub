@@ -1009,7 +1009,10 @@ export async function runAllTests() {
         queueMicrotask(() => nativeEventTarget.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_started', { detail: { active: true } })));
         return JSON.stringify({ success: true });
       },
-      stopBroadcast: () => JSON.stringify({ success: true }),
+      stopBroadcast: () => {
+        queueMicrotask(() => nativeEventTarget.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_stopped', { detail: { success: true } })));
+        return JSON.stringify({ success: true });
+      },
       getBroadcastStatus: () => JSON.stringify({ isBroadcasting: true, quality: '720p' }),
     };
 
@@ -1024,6 +1027,8 @@ export async function runAllTests() {
 
     assert.strictEqual(nativeRun.success, true);
     assert.strictEqual(nativeCaptureInitiated, true);
+    const nativeStop = await nativeBroadcaster.stopNativeBroadcast();
+    assert.strictEqual(nativeStop.success, true, 'Native stop must wait for resource-release confirmation.');
 
     // Cleanup mock
     delete (globalThis as any).window.GamingHubAndroidBridge;
