@@ -228,7 +228,8 @@ class GamesCatalogService {
 
     if (input.description !== undefined && typeof input.description !== 'string') {
       throw new Error('Game description must be text.');
-    }\n    const description = (input.description || 'User-added custom mobile game entry.').trim();
+    }
+    const description = (input.description || 'User-added custom mobile game entry.').trim();
     if (description.length > 300) {
       throw new Error('Game description cannot exceed 300 characters.');
     }
