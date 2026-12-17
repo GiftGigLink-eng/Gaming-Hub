@@ -203,41 +203,52 @@ class ScreenCaptureService : Service() {
     private fun handleStop() {
         serviceScope.launch {
             var stopError: String? = null
+
             try {
-                try {
-                    audioRecord?.stop()
-                } catch (_: Exception) {
-                    // Recorder may already be stopped.
-                }
-                audioRecord?.release()
-                audioRecord = null
-
-                internalAudioTrack?.stop()
-                internalAudioTrack = null
-
-                try {
-                    liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
-                } catch (e: Exception) {
-                    stopError = e.message ?: "Unable to disable screen sharing."
-                    Log.w(TAG, "Error disabling screen share: ${e.message}")
-                } finally {
-                    liveKitRoom?.disconnect()
-                    liveKitRoom = null
-                }
-
-                mediaProjection?.stop()
-                mediaProjection = null
-                Log.i(TAG, "Broadcast terminated and media resources released.")
+                audioRecord?.stop()
             } catch (e: Exception) {
-                stopError = e.message ?: "Error cleaning up broadcast resources."
-                Log.e(TAG, "Error cleaning up broadcast resources: ${e.message}", e)
-            } finally {
-                val payload = JSONObject().put("success", stopError == null)
-                if (stopError != null) payload.put("error", stopError)
-                eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopError = stopError ?: e.message ?: "Unable to stop audio capture."
             }
+            try {
+                audioRecord?.release()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release audio capture."
+            }
+            audioRecord = null
+
+            try {
+                internalAudioTrack?.stop()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to stop the internal audio track."
+            }
+            internalAudioTrack = null
+
+            try {
+                liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to disable screen sharing."
+                Log.w(TAG, "Error disabling screen share: ${e.message}")
+            }
+            try {
+                liveKitRoom?.disconnect()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to disconnect from LiveKit."
+            }
+            liveKitRoom = null
+
+            try {
+                mediaProjection?.stop()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release screen capture."
+            }
+            mediaProjection = null
+
+            Log.i(TAG, "Broadcast stop sequence completed.")
+            val payload = JSONObject().put("success", stopError == null)
+            if (stopError != null) payload.put("error", stopError)
+            eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
     }
 
