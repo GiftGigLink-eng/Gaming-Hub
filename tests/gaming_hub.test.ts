@@ -208,7 +208,7 @@ export async function runAllTests() {
     const persistedOwnerGames = await firestoreRepo.getCustomGames(testUserId);
     const persistedOtherGames = await firestoreRepo.getCustomGames(otherUserId);
     assert.ok(persistedOwnerGames.some((game) => game.id === added.id), 'The owner game must persist in Firestore.');
-    assert.ok(!persistedOtherGames.some((game) => game.id === added.id), 'Other accounts must not read the owner's custom game.');
+    assert.ok(!persistedOtherGames.some((game) => game.id === added.id), "Other accounts must not read the owner's custom game.");
   });
 
   // Test 24: Legacy Safety: POST /api/sessions/start is Disabled with HTTP 410 Gone
