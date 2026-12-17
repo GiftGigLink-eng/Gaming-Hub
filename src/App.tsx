@@ -23,6 +23,7 @@ export default function App() {
   // Live Match Rooms & SubTab state
 
   const [selectedRoom, setSelectedRoom] = useState<MatchRoom | null>(null);
+  const [pendingRoomInvite, setPendingRoomInvite] = useState<{ roomCode: string; token: string | null } | null>(null);
 
   const handleRoomUpdated = useCallback((updatedRoom: MatchRoom | null) => {
     setSelectedRoom(updatedRoom);
@@ -31,63 +32,15 @@ export default function App() {
     setSelectedRoom(null);
   }, []);
 
-  // Parse room invite URL parameter (?room=rm_...&token=...)
+  // Capture room invitation links first; redemption waits until authentication is restored.
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       const roomCode = params.get('room');
       const token = params.get('token') || params.get('inviteToken');
-
-      if (roomCode) {
-        if (token) {
-          authFetch(`/api/rooms/${encodeURIComponent(roomCode)}/invitations/redeem`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token }),
-          })
-            .then((res) => res.json())
-            .then((data) => {
-              if (data.success && data.room) {
-                setSelectedRoom(data.room);
-                setActiveTab('sessions');
-                showToast('Successfully redeemed room invitation!', 'success');
-              } else {
-                fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
-                  .then((res) => res.json())
-                  .then((d) => {
-                    if (d.success && d.room) {
-                      setSelectedRoom(d.room);
-                      setActiveTab('sessions');
-                    }
-                  })
-                  .catch(() => {});
-              }
-            })
-            .catch(() => {
-              fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
-                .then((res) => res.json())
-                .then((d) => {
-                  if (d.success && d.room) {
-                    setSelectedRoom(d.room);
-                    setActiveTab('sessions');
-                  }
-                })
-                .catch(() => {});
-            });
-        } else {
-          fetch(`/api/rooms/${encodeURIComponent(roomCode)}`)
-            .then((res) => res.json())
-            .then((data) => {
-              if (data.success && data.room) {
-                setSelectedRoom(data.room);
-                setActiveTab('sessions');
-              }
-            })
-            .catch(() => {});
-        }
-      }
-    } catch (e) {
-      // ignore
+      if (roomCode) setPendingRoomInvite({ roomCode, token });
+    } catch {
+      // Ignore malformed URL state.
     }
   }, []);
 
@@ -103,6 +56,54 @@ export default function App() {
   const isAnyAuthenticated = useCallback(() => {
     return authManager.isAuthenticated() || Boolean(auth.currentUser);
   }, []);
+  
+  useEffect(() => {
+    if (!pendingRoomInvite) return;
+    if (pendingRoomInvite.token && !isAnyAuthenticated()) {
+      setIsAuthOpen(true);
+      return;
+    }
+
+    let cancelled = false;
+    const openRoomFromLink = async () => {
+      try {
+        const roomPath = `/api/rooms/${encodeURIComponent(pendingRoomInvite.roomCode)}`;
+        if (pendingRoomInvite.token) {
+          const response = await authFetch(`${roomPath}/invitations/redeem`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: pendingRoomInvite.token }),
+          });
+          const data = await response.json();
+          if (!response.ok || !data.success || !data.room) {
+            throw new Error(data.error || 'This room invitation is invalid or no longer available.');
+          }
+          if (cancelled) return;
+          setSelectedRoom(data.room);
+          setActiveTab('sessions');
+          showToast('Room invitation accepted.', 'success');
+        } else {
+          const response = await fetch(roomPath);
+          const data = await response.json();
+          if (!response.ok || !data.success || !data.room) {
+            throw new Error(data.error || 'This room could not be found.');
+          }
+          if (cancelled) return;
+          setSelectedRoom(data.room);
+          setActiveTab('sessions');
+        }
+      } catch (err: any) {
+        if (!cancelled) showToast(err.message || 'Unable to open this room link.', 'error');
+      } finally {
+        if (!cancelled) setPendingRoomInvite(null);
+      }
+    };
+
+    void openRoomFromLink();
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingRoomInvite, isAnyAuthenticated, currentUser?.id]);
 
   // Test connection & restore session from secure storage (e.g. Android Keystore) on boot
   useEffect(() => {
