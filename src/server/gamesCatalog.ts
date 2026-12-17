@@ -146,7 +146,6 @@ export const INITIAL_GAMES_CATALOG: SupportedGame[] = [
 class GamesCatalogService {
   private games: Map<string, SupportedGame> = new Map();
   private userCustomGames: Map<string, SupportedGame[]> = new Map();
-  private recentlyPlayed: Map<string, string[]> = new Map(); // userId -> gameIds[]
 
   constructor() {
     INITIAL_GAMES_CATALOG.forEach((g) => this.games.set(g.id, { ...g }));
@@ -298,7 +297,6 @@ class GamesCatalogService {
     if (game.isCustom && game.addedBy !== userId) {
       return { authorized: false, error: 'This custom game is not available to this account.' };
     }
-    this.recordRecentlyPlayed(userId, game.id);
     return {
       authorized: true,
       gameId: game.id,
@@ -310,24 +308,6 @@ class GamesCatalogService {
     };
   }
 
-  // Record recently played
-  public recordRecentlyPlayed(userId: string, gameId: string) {
-    const list = this.recentlyPlayed.get(userId) || [];
-    const filtered = list.filter((id) => id !== gameId);
-    filtered.unshift(gameId);
-    this.recentlyPlayed.set(userId, filtered.slice(0, 5)); // Keep top 5
-  }
-
-  // Get recently played games for user
-  public getRecentlyPlayed(userId: string): SupportedGame[] {
-    const ids = this.recentlyPlayed.get(userId) || [];
-    const games: SupportedGame[] = [];
-    ids.forEach((id) => {
-      const g = this.getGameById(id);
-      if (g) games.push(g);
-    });
-    return games;
-  }
 }
 
 export const gamesCatalogService = new GamesCatalogService();
