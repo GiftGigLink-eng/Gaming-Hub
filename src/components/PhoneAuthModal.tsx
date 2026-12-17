@@ -101,7 +101,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
           const firebaseUser = userCredential.user;
           const token = await firebaseUser.getIdToken();
 
-          // Initialize or fetch user profile & wallet on server
+          // Initialize or fetch the free-to-play player profile on server
           const res = await fetch('/api/auth/user', {
             headers: {
               Authorization: `Bearer ${token}`,
