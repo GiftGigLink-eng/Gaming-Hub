@@ -36,6 +36,8 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 
 The Android WebView host is supplied at build time through the Gradle property or environment variable `GAMING_HUB_WEB_URL`. It must be a valid HTTPS URL. No deployment host is hardcoded into the Android source. If the value is missing, the app displays a configuration message rather than silently loading an obsolete host.
 
+Native gameplay broadcast uses LiveKit Android SDK 2.11.0. Screen video is published through MediaProjection; optional device/game playback audio uses LiveKit's `ScreenAudioCapturer`, with an explicit runtime `RECORD_AUDIO` permission request and a video-only fallback when permission is declined. Physical microphone capture is disabled for this gameplay-audio path. The foreground service declares MediaProjection and microphone types for Android 14+ audio capture.
+
 ## Deployment boundary
 
 This branch is not deployed. Do not merge it into `main`, deploy it, or alter production Firebase data without owner approval.
