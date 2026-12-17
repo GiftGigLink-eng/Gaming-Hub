@@ -38,7 +38,7 @@
     },
     "Wallet": {
       "title": "Wallet",
-      "description": "User wallet balance ledger document (Server-Authoritative)",
+      "description": "Legacy wallet record retained for historical data compatibility only; free-to-play V1 does not create or update wallet records.",
       "type": "object",
       "properties": {
         "id": {
@@ -68,7 +68,7 @@
     },
     "Transaction": {
       "title": "Transaction",
-      "description": "Immutable financial transaction log entry",
+      "description": "Legacy financial transaction record retained for historical data compatibility only; free-to-play V1 does not create financial transactions.",
       "type": "object",
       "properties": {
         "id": {
@@ -117,7 +117,7 @@
     },
     "Session": {
       "title": "Session",
-      "description": "Gaming session record (₦100 per 1-hour session)",
+      "description": "Legacy timed-session record retained for historical data compatibility only; free-to-play V1 does not create paid sessions.",
       "type": "object",
       "properties": {
         "id": {
@@ -165,7 +165,7 @@
     },
     "MatchOpportunity": {
       "title": "MatchOpportunity",
-      "description": "Purchased opportunity to play one normal match in a selected game (₦100/match)",
+      "description": "Legacy paid match-opportunity record retained for historical data compatibility only; free-to-play V1 does not create or consume opportunities.",
       "type": "object",
       "properties": {
         "id": {
@@ -233,15 +233,15 @@
     },
     "/wallets/{userId}": {
       "schema": "Wallet",
-      "description": "User wallet balance document; client writes are strictly forbidden"
+      "description": "Legacy wallet collection; retained without V1 wallet creation or mutation."
     },
     "/transactions/{transactionId}": {
       "schema": "Transaction",
-      "description": "Financial ledger of wallet fundings and match deductions"
+      "description": "Legacy financial ledger; no V1 deposits, match deductions, or refunds."
     },
     "/match_opportunities/{opportunityId}": {
       "schema": "MatchOpportunity",
-      "description": "Match opportunities (₦100/match) lifecycle documents; client writes forbidden"
+      "description": "Legacy paid match-opportunity records; not used by free-to-play V1."
     },
     "/sessions/{sessionId}": {
       "schema": "Session",
