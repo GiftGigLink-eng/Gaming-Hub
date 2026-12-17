@@ -67,7 +67,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Load the Gaming Hub web app
-        webView.loadUrl("https://ais-dev-r3pz3vsqrgvcuj3brgk6ae-193674771200.europe-west2.run.app")
+        val webAppUrl = BuildConfig.WEB_APP_URL.trim()
+        if (webAppUrl.isEmpty()) {
+            webView.loadData(
+                "<html><body style='font-family:sans-serif;background:#07090E;color:#fff;padding:24px'>" +
+                    "<h2>Gaming Hub is not configured</h2>" +
+                    "<p>Build the Android app with the GAMING_HUB_WEB_URL Gradle property set to the deployed HTTPS web-app URL.</p>" +
+                    "</body></html>",
+                "text/html",
+                "UTF-8"
+            )
+        } else {
+            val parsedUrl = android.net.Uri.parse(webAppUrl)
+            require(parsedUrl.scheme == "https" && !parsedUrl.host.isNullOrBlank()) {
+                "GAMING_HUB_WEB_URL must be a valid HTTPS URL."
+            }
+            webView.loadUrl(webAppUrl)
+        }
     }
 
     /**
