@@ -28,7 +28,7 @@ import {
 } from './src/server/firebaseAdmin.js';
 import { authenticateDualAuth, authenticateDualAuthStrict } from './src/server/auth/authMiddleware.js';
 import { livekitService, LiveKitCredentialsMissingError, UnauthorizedStreamHostError } from './src/server/livekitService.js';
-import { PrivateRoomPreview } from './src/types.js';
+import { PrivateRoomPreview, SupportedGame } from './src/types.js';
 import {
   handleRegister,
   handleLinkCredentials,
@@ -307,17 +307,29 @@ app.get('/api/games', async (req: Request, res: Response) => {
   const query = req.query.query as string | undefined;
   const category = req.query.category as string | undefined;
 
-  const games = gamesCatalogService.getAllGames(userId, query, category);
-  res.json({ success: true, count: games.length, games });
+  try {
+    if (userId) {
+      const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+      gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+    }
+    const games = gamesCatalogService.getAllGames(userId, query, category);
+    res.json({ success: true, count: games.length, games });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to load the game catalog right now.',
+      code: 'GAME_CATALOG_UNAVAILABLE',
+    });
+  }
 });
 
 // Add custom game entry (Protected)
-app.post('/api/games/custom', authenticateDualAuthStrict, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/games/custom', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.uid;
+  let newGame: SupportedGame | null = null;
   try {
-    const userId = req.user!.uid;
-    const { name, packageId, category, description, iconUrl, bannerUrl } = req.body;
-
-    const newGame = gamesCatalogService.addCustomGame(userId, {
+    const { name, packageId, category, description, iconUrl, bannerUrl } = req.body || {};
+    newGame = gamesCatalogService.addCustomGame(userId, {
       name,
       packageId,
       category,
@@ -325,10 +337,16 @@ app.post('/api/games/custom', authenticateDualAuthStrict, (req: AuthenticatedReq
       iconUrl,
       bannerUrl,
     });
-
-    res.json({ success: true, game: newGame, message: `${newGame.name} added to universal library.` });
+    await firestoreRepo.saveCustomGame(userId, newGame);
+    res.status(201).json({ success: true, game: newGame, message: `${newGame.name} added to your library.` });
   } catch (err: any) {
-    res.status(400).json({ success: false, error: err.message || 'Failed to add custom game' });
+    if (newGame) gamesCatalogService.removeCustomGame(userId, newGame.id);
+    const isValidationError = err instanceof Error && /required|valid|format|min|characters/i.test(err.message);
+    return res.status(isValidationError ? 400 : 503).json({
+      success: false,
+      error: isValidationError ? err.message : 'Unable to save this custom game right now.',
+      code: isValidationError ? 'CUSTOM_GAME_VALIDATION_FAILED' : 'CUSTOM_GAME_SAVE_FAILED',
+    });
   }
 });
 
