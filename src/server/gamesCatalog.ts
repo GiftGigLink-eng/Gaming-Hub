@@ -226,13 +226,19 @@ class GamesCatalogService {
       throw new Error('Unsupported game category.');
     }
 
-    if (input.description !== undefined && typeof input.description !== 'string') {\n      throw new Error('Game description must be text.');\n    }\n    const description = (input.description || 'User-added custom mobile game entry.').trim();
+    if (input.description !== undefined && typeof input.description !== 'string') {
+      throw new Error('Game description must be text.');
+    }\n    const description = (input.description || 'User-added custom mobile game entry.').trim();
     if (description.length > 300) {
       throw new Error('Game description cannot exceed 300 characters.');
     }
 
-    const validateOptionalHttpsUrl = (value: string | undefined, fieldName: string): string => {
-      const candidate = (value || '').trim();
+    const validateOptionalHttpsUrl = (value: unknown, fieldName: string): string => {
+      if (value === undefined || value === null || value === '') return '';
+      if (typeof value !== 'string') {
+        throw new Error(`Game ${fieldName} URL must be text.`);
+      }
+      const candidate = value.trim();
       if (!candidate) return '';
       let parsed: URL;
       try {
