@@ -211,8 +211,38 @@ class GamesCatalogService {
 
   // Add custom game entry
   public addCustomGame(userId: string, input: Partial<SupportedGame>): SupportedGame {
-    if (!input.name || input.name.trim().length < 2) {
-      throw new Error('Game name is required (min 2 characters)');
+    if (!input.name || input.name.trim().length < 2 || input.name.trim().length > 60) {
+      throw new Error('Game name must be between 2 and 60 characters.');
+    }
+
+    const allowedCategories: GameCategory[] = [
+      'Battle Royale',
+      'Shooter',
+      'MOBA',
+      'Sports & Racing',
+      'Action & RPG',
+      'Custom',
+    ];
+    if (input.category && !allowedCategories.includes(input.category)) {
+      throw new Error('Unsupported game category.');
+    }
+
+    const description = (input.description || 'User-added custom mobile game entry.').trim();
+    if (description.length > 300) {
+      throw new Error('Game description cannot exceed 300 characters.');
+    }
+
+    const iconUrl = (input.iconUrl || '').trim();
+    if (iconUrl) {
+      let parsedIconUrl: URL;
+      try {
+        parsedIconUrl = new URL(iconUrl);
+      } catch {
+        throw new Error('Game icon URL must be a valid HTTPS URL.');
+      }
+      if (parsedIconUrl.protocol !== 'https:') {
+        throw new Error('Game icon URL must be a valid HTTPS URL.');
+      }
     }
 
     const packageId = (input.packageId || '').trim();
@@ -226,9 +256,9 @@ class GamesCatalogService {
       name: input.name.trim(),
       packageId,
       category: input.category || 'Custom',
-      iconUrl: input.iconUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=150&auto=format&fit=crop&q=80',
+      iconUrl: iconUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=150&auto=format&fit=crop&q=80',
       bannerUrl: input.bannerUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop&q=80',
-      description: input.description || 'User-added custom mobile game entry.',
+      description,
       launchMethod: 'android_intent',
       intentUri: `intent://#Intent;package=${packageId};action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end`,
       playStoreUrl: `https://play.google.com/store/apps/details?id=${packageId}`,
