@@ -88,6 +88,37 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!roomId) return;
 
     let unsubscribe: (() => void) | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+    // The Firebase client listener is realtime when the browser has a Firebase
+    // identity. Independent Gaming Hub JWT sessions cannot read Firestore directly,
+    // so fall back to the authenticated server endpoint when the listener is denied.
+    const refreshRoomFromApi = async () => {
+      try {
+        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+        const data = await response.json();
+        if (response.status === 404 || data.code === 'ROOM_NOT_FOUND') {
+          onRoomUpdated(null);
+          onClose();
+          return;
+        }
+        if (!response.ok || !data.success || !data.room || data.isPreview) return;
+        const updatedRoom = data.room as MatchRoom;
+        setCurrentRoom(updatedRoom);
+        onRoomUpdated(updatedRoom);
+      } catch (error) {
+        console.warn('[RoomViewModal] room refresh fallback unavailable:', error);
+      }
+    };
+
+    const startApiFallback = () => {
+      if (fallbackInterval) return;
+      void refreshRoomFromApi();
+      fallbackInterval = setInterval(() => {
+        void refreshRoomFromApi();
+      }, 8000);
+    };
+
     try {
       const roomDocRef = doc(db, 'rooms', roomId);
       unsubscribe = onSnapshot(
@@ -104,15 +135,18 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
           }
         },
         (err) => {
-          console.warn('[RoomViewModal] room doc listener note:', err.message);
+          console.warn('[RoomViewModal] Firestore room listener unavailable; using authenticated API polling:', err.message);
+          startApiFallback();
         }
       );
     } catch (err) {
-      console.warn('[RoomViewModal] room doc listener init error:', err);
+      console.warn('[RoomViewModal] room doc listener init error; using authenticated API polling:', err);
+      startApiFallback();
     }
 
     return () => {
       if (unsubscribe) unsubscribe();
+      if (fallbackInterval) clearInterval(fallbackInterval);
     };
   }, [roomId, onRoomUpdated, onClose]);
 
