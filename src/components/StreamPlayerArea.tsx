@@ -541,16 +541,19 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (!broadcastRes.ok || !broadcastData.success || !broadcastData.room) {
         throw new Error(broadcastData.error || 'The room did not confirm that broadcasting stopped.');
       }
+      isAndroidBroadcastingRef.current = false;
+      if (!isMountedRef.current) return;
       if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
-      isAndroidBroadcastingRef.current = false;
       setIsAndroidBroadcasting(false);
       setAndroidBroadcastSuccess('Broadcast stopped and MediaProjection resources released.');
     } catch (err: any) {
-      setAndroidBroadcastError(err.message || 'Error stopping Android broadcast.');
+      if (isMountedRef.current) {
+        setAndroidBroadcastError(err.message || 'Error stopping Android broadcast.');
+      }
     } finally {
-      setIsStartingAndroidBroadcast(false);
+      if (isMountedRef.current) setIsStartingAndroidBroadcast(false);
     }
   };
 
