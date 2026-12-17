@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Android Foreground Service for capturing mobile game screen and internal audio
@@ -48,6 +49,9 @@ class ScreenCaptureService : Service() {
         const val EXTRA_QUALITY = "extra_quality"
         const val EXTRA_CAPTURE_AUDIO = "extra_capture_audio"
         const val EXTRA_GAME_TITLE = "extra_game_title"
+
+        @Volatile
+        var eventListener: ((String, JSONObject) -> Unit)? = null
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
@@ -86,14 +90,20 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val roomId = intent.getStringExtra(EXTRA_ROOM_ID) ?: return
-        val token = intent.getStringExtra(EXTRA_TOKEN) ?: return
-        val serverUrl = intent.getStringExtra(EXTRA_SERVER_URL) ?: return
+        val roomId = intent.getStringExtra(EXTRA_ROOM_ID)
+        val token = intent.getStringExtra(EXTRA_TOKEN)
+        val serverUrl = intent.getStringExtra(EXTRA_SERVER_URL)
+        if (roomId.isNullOrBlank() || token.isNullOrBlank() || serverUrl.isNullOrBlank()) {
+            reportBroadcastFailure("Missing required LiveKit room, token, or server URL.")
+            stopSelf()
+            return
+        }
         val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "auto"
         val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
 
         if (resultData == null) {
             Log.e(TAG, "Result data is missing. User permission required.")
+            reportBroadcastFailure("Android screen-capture permission data was missing.")
             stopSelf()
             return
         }
@@ -103,6 +113,7 @@ class ScreenCaptureService : Service() {
 
         if (mediaProjection == null) {
             Log.e(TAG, "Failed to acquire MediaProjection token")
+            reportBroadcastFailure("Android could not initialize screen capture.")
             stopSelf()
             return
         }
@@ -113,6 +124,7 @@ class ScreenCaptureService : Service() {
                 connectAndPublish(serverUrl, token, quality, captureAudio, resultData)
             } catch (e: Exception) {
                 Log.e(TAG, "Error connecting LiveKit room: ${e.message}", e)
+                reportBroadcastFailure(e.message ?: "Unable to connect and publish to LiveKit.")
                 stopSelf()
             }
         }
@@ -136,6 +148,7 @@ class ScreenCaptureService : Service() {
         // setScreenShareEnabled encapsulates track creation, media projection binder, and publishing
         room.localParticipant.setScreenShareEnabled(true, permissionIntent)
         Log.i(TAG, "Screen sharing published successfully via LiveKit LocalParticipant.")
+        eventListener?.invoke("gaminghub:native_broadcast_started", JSONObject().put("active", true))
 
         // Internal Audio Capture (Android 10+ / API 29+)
         if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
@@ -145,6 +158,13 @@ class ScreenCaptureService : Service() {
                 Log.w(TAG, "Internal audio capture unsupported or rejected by target game: ${e.message}")
             }
         }
+    }
+
+    private fun reportBroadcastFailure(message: String) {
+        eventListener?.invoke(
+            "gaminghub:native_broadcast_denied",
+            JSONObject().put("error", message)
+        )
     }
 
     /**
