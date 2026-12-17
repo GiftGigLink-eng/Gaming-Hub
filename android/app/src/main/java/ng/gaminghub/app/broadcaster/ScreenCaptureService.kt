@@ -162,6 +162,11 @@ class ScreenCaptureService : Service() {
         // LiveKit's ScreenAudioCapturer mixes device playback into a published audio track.
         // It requires RECORD_AUDIO permission and a microphone foreground-service type.
         if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Publish a LiveKit audio track, but disable physical microphone recording so
+            // only the device/game playback captured by ScreenAudioCapturer is shared.
+            (room.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            room.localParticipant.setMicrophoneEnabled(true)
+
             val screenTrack = room.localParticipant
                 .getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
             val audioTrack = room.localParticipant
@@ -171,8 +176,6 @@ class ScreenCaptureService : Service() {
                 throw IllegalStateException("LiveKit did not create the screen or audio track required for internal audio capture.")
             }
 
-            // Do not capture the physical microphone; this track is for device/game playback only.
-            (room.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
             val capturer = ScreenAudioCapturer.createFromScreenShareTrack(screenTrack)
                 ?: throw IllegalStateException("Unable to initialize LiveKit screen audio capture.")
             capturer.gain = 0.1f
