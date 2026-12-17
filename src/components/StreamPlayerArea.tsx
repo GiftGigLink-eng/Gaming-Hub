@@ -100,10 +100,6 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
   const currentPublicationRef = useRef<RemoteTrackPublication | null>(null);
   const isAndroidBroadcastingRef = useRef(false);
 
-  useEffect(() => {
-    isAndroidBroadcastingRef.current = isAndroidBroadcasting;
-  }, [isAndroidBroadcasting]);
-
   // A host closing the room view must not leave Android screen capture running.
   // Cleanup is best-effort because the WebView may be closing or losing network access.
   useEffect(() => {
