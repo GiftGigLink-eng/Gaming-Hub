@@ -1,14 +1,10 @@
 package ng.gaminghub.app.broadcaster
 
-import android.Manifest
 import android.app.Activity
-import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.webkit.JavascriptInterface
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import ng.gaminghub.app.MainActivity
 import ng.gaminghub.app.observer.AIMatchObserverService
 import org.json.JSONObject
