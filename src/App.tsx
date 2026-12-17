@@ -14,6 +14,7 @@ import { testConnection, authFetch, auth, authManager } from './lib/firebase.js'
 export default function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('hub');
+  const [gameCatalogVersion, setGameCatalogVersion] = useState(0);
 
   // Modals
   const [isAuthOpen, setIsAuthOpen] = useState(false);
@@ -217,7 +218,8 @@ export default function App() {
               {/* Universal free-to-play game library */}
               <UniversalGameLibrary
                 userId={currentUser?.id || ''}
-                onOpenAddCustomGame={() => setIsAddCustomGameOpen(true)}
+                onOpenAddCustomGame={() => currentUser ? setIsAddCustomGameOpen(true) : setIsAuthOpen(true)}
+                refreshKey={gameCatalogVersion}
                 onOpenAndroidGuide={() => setIsAndroidGuideOpen(true)}
                 onGameLaunched={(game, message) => showToast(message || `Launch request processed for ${game}.`, 'success')}
               />
@@ -372,6 +374,7 @@ export default function App() {
           onClose={() => setIsAddCustomGameOpen(false)}
           userId={currentUser?.id || ''}
           onGameAdded={(newGame) => {
+            setGameCatalogVersion((version) => version + 1);
             showToast(`${newGame.name} added to universal library!`, 'success');
           }}
         />
