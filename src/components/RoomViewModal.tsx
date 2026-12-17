@@ -265,16 +265,17 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!currentUser) return;
     setIsJoiningSquad(true);
     try {
-      const res = await authFetch(`/api/rooms/${currentRoom.id}/join`, {
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(currentRoom.id)}/join`, {
         method: 'POST',
       });
       const data = await res.json();
-      if (data.success && data.room) {
-        setCurrentRoom(data.room);
-        onRoomUpdated(data.room);
+      if (!res.ok || !data.success || !data.room) {
+        throw new Error(data.error || 'Unable to join this room. Please try again.');
       }
+      setCurrentRoom(data.room);
+      onRoomUpdated(data.room);
     } catch (err: any) {
-      console.warn('Failed to join squad:', err);
+      setChatError(err.message || 'Unable to join this room. Please check your connection.');
     } finally {
       setIsJoiningSquad(false);
     }
