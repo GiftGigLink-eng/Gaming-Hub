@@ -50,7 +50,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
     if (supportedGames.length > 0) {
       setGames(supportedGames);
     } else {
-      fetch('/api/games')
+      authFetch('/api/games')
         .then((res) => res.json())
         .then((data) => {
           if (data.success && Array.isArray(data.games)) {
