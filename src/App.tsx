@@ -89,8 +89,12 @@ export default function App() {
             throw new Error(data.error || 'This room could not be found.');
           }
           if (cancelled) return;
-          setSelectedRoom(data.room);
           setActiveTab('sessions');
+          if (data.isPreview) {
+            showToast('This is a private room. Join with its room code and PIN, or use a valid invitation link.', 'error');
+            return;
+          }
+          setSelectedRoom(data.room);
         }
       } catch (err: any) {
         if (!cancelled) showToast(err.message || 'Unable to open this room link.', 'error');
