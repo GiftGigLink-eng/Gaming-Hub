@@ -26,6 +26,7 @@ interface UniversalGameLibraryProps {
   onOpenAddCustomGame: () => void;
   onOpenAndroidGuide: () => void;
   onGameLaunched?: (gameName: string, message?: string) => void;
+  refreshKey?: number;
 }
 
 export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
@@ -33,6 +34,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   onOpenAddCustomGame,
   onOpenAndroidGuide,
   onGameLaunched,
+  refreshKey = 0,
 }) => {
   const [games, setGames] = useState<SupportedGame[]>([]);
   const [recentlyPlayed, setRecentlyPlayed] = useState<SupportedGame[]>([]);
@@ -97,7 +99,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   useEffect(() => {
     fetchGames();
     fetchRecent();
-  }, [userId]);
+  }, [userId, refreshKey]);
 
   // Filtered games
   const filteredGames = useMemo(() => {
