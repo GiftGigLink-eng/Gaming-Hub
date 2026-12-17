@@ -170,7 +170,7 @@ export async function runAllTests() {
   });
 
   // Test 18: Custom Game Entry Validation & Persistence
-  await runTest('Custom game validation and owner-private catalog access', async () => {
+  await runTest('Custom game validation, Firestore persistence, and owner-private access', async () => {
     const testUserId = `user_custom_gamer_${Date.now()}`;
     const otherUserId = `other_custom_gamer_${Date.now()}`;
 
@@ -203,6 +203,12 @@ export async function runAllTests() {
     const otherLaunch = await gamesCatalogService.authorizeGameLaunch(otherUserId, added.id);
     assert.strictEqual(ownerLaunch.authorized, true);
     assert.strictEqual(otherLaunch.authorized, false);
+
+    await firestoreRepo.saveCustomGame(testUserId, added);
+    const persistedOwnerGames = await firestoreRepo.getCustomGames(testUserId);
+    const persistedOtherGames = await firestoreRepo.getCustomGames(otherUserId);
+    assert.ok(persistedOwnerGames.some((game) => game.id === added.id), 'The owner game must persist in Firestore.');
+    assert.ok(!persistedOtherGames.some((game) => game.id === added.id), 'Other accounts must not read the owner's custom game.');
   });
 
   // Test 24: Legacy Safety: POST /api/sessions/start is Disabled with HTTP 410 Gone
