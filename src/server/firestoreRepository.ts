@@ -253,18 +253,6 @@ export class FirestoreRepository {
   public async upsertUser(user: UserProfile): Promise<UserProfile> {
     const docRef = this.db.collection('users').doc(user.id);
     await docRef.set(user, { merge: true });
-    // Ensure wallet document exists with 0 starting balance (no fake balance)
-    const walletRef = this.db.collection('wallets').doc(user.id);
-    const walletSnap = await walletRef.get();
-    if (!walletSnap.exists) {
-      await walletRef.set({
-        id: user.id,
-        userId: user.id,
-        balance: 0,
-        currency: 'NGN',
-        updatedAt: new Date().toISOString(),
-      });
-    }
     return user;
   }
 
