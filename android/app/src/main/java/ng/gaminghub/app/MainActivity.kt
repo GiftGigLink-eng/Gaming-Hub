@@ -65,6 +65,9 @@ class MainActivity : AppCompatActivity() {
         AIMatchObserverService.eventListener = { event, payload ->
             dispatchObserverEvent(event, payload)
         }
+        ScreenCaptureService.eventListener = { event, payload ->
+            dispatchObserverEvent(event, payload)
+        }
 
         // Load the Gaming Hub web app
         val webAppUrl = BuildConfig.WEB_APP_URL.trim()
@@ -227,12 +230,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
 
-                webView.post {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_started', { detail: { active: true } }));",
-                        null
-                    )
-                }
             } else {
                 GamingHubBridge.pendingBroadcastOptions = null
                 webView.post {
