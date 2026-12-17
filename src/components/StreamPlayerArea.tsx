@@ -491,7 +491,6 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         throw new Error(broadcastData.error || 'The room did not confirm the broadcast state.');
       }
       if (!isMountedRef.current) {
-        await nativeBroadcaster.stopNativeBroadcast().catch(() => {});
         isAndroidBroadcastingRef.current = false;
         await authFetch(`/api/rooms/${encodeURIComponent(room.id)}/broadcast`, {
           method: 'POST',
