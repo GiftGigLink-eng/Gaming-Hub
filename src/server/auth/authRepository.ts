@@ -89,6 +89,7 @@ export class AuthRepository {
   private memoryEmailIndex = new Map<string, EmailIndexRecord>(); // emailKey -> EmailIndexRecord
   private memorySessions = new Map<string, AuthSession>(); // sessionId -> session
   private memoryUsers = new Map<string, UserProfile>();
+  private memoryLegacyWallets = new Map<string, Wallet>(); // Test-only legacy data fixture; never used by production account flows.
 
   public static normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
@@ -174,6 +175,7 @@ export class AuthRepository {
     this.memoryEmailIndex.clear();
     this.memorySessions.clear();
     this.memoryUsers.clear();
+    this.memoryLegacyWallets.clear();
     this.testFaultInjection = {};
   }
 
@@ -184,7 +186,7 @@ export class AuthRepository {
   /**
    * Test-only fault injection hook for verifying transactional rollback under partial failures.
    */
-  public setTestFaultInjection(faults: { failOnProfile?: boolean }): void {
+  public setTestFaultInjection(faults: { failOnProfile?: boolean; failOnWallet?: boolean }): void {
     if (process.env.NODE_ENV !== 'test') return;
     this.testFaultInjection = { ...faults };
   }
@@ -1420,6 +1422,28 @@ export class AuthRepository {
     }
 
     return null;
+  }
+
+  /**
+   * Test-only fixture for seeding historical wallet records in migration tests.
+   * Production registration, profile, and game routes never call this method.
+   */
+  public async ensureUserWallet(userId: string): Promise<Wallet> {
+    if (process.env.NODE_ENV !== 'test') {
+      throw new Error('Legacy wallet fixtures are available only in test environments.');
+    }
+    if (!userId) throw new Error('userId is required.');
+    const existing = this.memoryLegacyWallets.get(userId);
+    if (existing) return { ...existing };
+    const wallet: Wallet = {
+      id: userId,
+      userId,
+      balance: 0,
+      currency: 'NGN',
+      updatedAt: new Date().toISOString(),
+    };
+    this.memoryLegacyWallets.set(userId, wallet);
+    return { ...wallet };
   }
 
   public async getUserProfile(userId: string): Promise<UserProfile | null> {
