@@ -27,7 +27,6 @@ import {
   verifyFirebaseIdToken,
 } from './src/server/firebaseAdmin.js';
 import { authenticateDualAuth, authenticateDualAuthStrict } from './src/server/auth/authMiddleware.js';
-import { legacySessionStartHandler } from './src/server/legacySession.js';
 import { livekitService, LiveKitCredentialsMissingError, UnauthorizedStreamHostError } from './src/server/livekitService.js';
 import { PrivateRoomPreview } from './src/types.js';
 import {
@@ -285,31 +284,8 @@ const monetizationDisabled = (_req: Request, res: Response) => res.status(410).j
 });
 app.all(['/api/wallet', '/api/transactions', '/api/paystack/config', '/api/paystack/initialize', '/api/paystack/verify', '/api/paystack/webhook', '/api/opportunities', '/api/opportunities/purchase', '/api/opportunities/launch', '/api/opportunities/refund', '/api/opportunities/complete'], monetizationDisabled);
 
-// Legacy hourly session purchase endpoint remains permanently retired.
-app.post('/api/sessions/start', authenticateDualAuthStrict, legacySessionStartHandler);
-
-// Session: Get Active Session with Live Countdown (Protected)
-app.get('/api/sessions/active', authenticateDualAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const session = await firestoreRepo.getActiveSession(req.user!.uid);
-    res.json({ success: true, session });
-  } catch {
-    res.status(500).json({ success: false, error: 'Unable to load session.' });
-  }
-});
-
-// Session: End Session Early (Protected)
-app.post('/api/sessions/end', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { sessionId } = req.body;
-    if (!sessionId) return res.status(400).json({ success: false, error: 'sessionId is required' });
-    const terminated = await firestoreRepo.endSession(req.user!.uid, sessionId);
-    if (!terminated) return res.status(404).json({ success: false, error: 'Active session not found or does not belong to authenticated user' });
-    res.json({ success: true, session: terminated });
-  } catch {
-    res.status(500).json({ success: false, error: 'Unable to end session.' });
-  }
-});
+// Legacy paid/hourly session endpoints are retired for free-to-play V1.
+app.all(['/api/sessions', '/api/sessions/*'], monetizationDisabled);
 // Universal Game Library Routes
 
 // Get all games with search and category filters (Public catalog + verified user custom games)
