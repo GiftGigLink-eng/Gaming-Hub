@@ -62,7 +62,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
         })
         .catch(() => {});
     }
-  }, [supportedGames]);
+  }, [supportedGames, currentUser?.id]);
 
   // Create Room Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
