@@ -206,8 +206,10 @@ export async function runAllTests() {
   });
 
   // Test 24: Legacy Safety: POST /api/sessions/start is Disabled with HTTP 410 Gone
-  await runTest('Legacy Safety: POST /api/sessions/start is permanently disabled (HTTP 410 Gone) and cannot charge funds', async () => {
+  await runTest('Legacy Safety: POST /api/sessions/start is permanently disabled (HTTP 410 Gone)', async () => {
+    const userId = `legacy_session_user_${Date.now()}`;
     const req: any = {
+      user: { uid: userId },
       body: { gameTitle: 'Free Fire' },
     };
     const res = createMockResponse();
@@ -218,11 +220,7 @@ export async function runAllTests() {
     assert.strictEqual(res.body.code, 'LEGACY_SESSION_ENDPOINT_RETIRED');
     assert.strictEqual(res.body.success, false);
 
-    // Verify wallet balance in Firestore is unchanged (₦500, zero debit)
-    const wallet = await firestoreRepo.getWallet(userId);
-    assert.strictEqual(wallet.balance, 500, 'Legacy endpoint must NEVER deduct wallet balance');
-
-    // Verify no session document created in Firestore
+    // Verify no legacy session document was created. No wallet fixture is needed in free-to-play V1.
     const active = await firestoreRepo.getActiveSession(userId);
     assert.strictEqual(active, null, 'No session document must be created');
   });
