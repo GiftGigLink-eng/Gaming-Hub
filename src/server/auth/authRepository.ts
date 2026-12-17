@@ -89,7 +89,6 @@ export class AuthRepository {
   private memoryEmailIndex = new Map<string, EmailIndexRecord>(); // emailKey -> EmailIndexRecord
   private memorySessions = new Map<string, AuthSession>(); // sessionId -> session
   private memoryUsers = new Map<string, UserProfile>();
-  private memoryWallets = new Map<string, Wallet>();
 
   public static normalizeEmail(email: string): string {
     return email.trim().toLowerCase();
@@ -175,19 +174,17 @@ export class AuthRepository {
     this.memoryEmailIndex.clear();
     this.memorySessions.clear();
     this.memoryUsers.clear();
-    this.memoryWallets.clear();
     this.testFaultInjection = {};
   }
 
   private testFaultInjection: {
     failOnProfile?: boolean;
-    failOnWallet?: boolean;
   } = {};
 
   /**
    * Test-only fault injection hook for verifying transactional rollback under partial failures.
    */
-  public setTestFaultInjection(faults: { failOnProfile?: boolean; failOnWallet?: boolean }): void {
+  public setTestFaultInjection(faults: { failOnProfile?: boolean }): void {
     if (process.env.NODE_ENV !== 'test') return;
     this.testFaultInjection = { ...faults };
   }
