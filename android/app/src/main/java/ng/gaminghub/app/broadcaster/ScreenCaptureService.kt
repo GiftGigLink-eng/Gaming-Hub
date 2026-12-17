@@ -7,17 +7,20 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
-import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import io.livekit.android.LiveKit
+import io.livekit.android.audio.ScreenAudioCapturer
+import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.Track
+import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import io.livekit.android.room.Room
 import io.livekit.android.room.track.LocalAudioTrack
 import kotlinx.coroutines.CoroutineScope
@@ -57,8 +60,8 @@ class ScreenCaptureService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var mediaProjection: MediaProjection? = null
     private var liveKitRoom: Room? = null
-    private var internalAudioTrack: LocalAudioTrack? = null
-    private var audioRecord: AudioRecord? = null
+    private var screenAudioCapturer: ScreenAudioCapturer? = null
+    private var captureInternalAudioEnabled = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -80,8 +83,18 @@ class ScreenCaptureService : Service() {
 
     private fun handleStart(intent: Intent) {
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
+        val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
+        captureInternalAudioEnabled = captureAudio
         val notification = createNotification("Transmitting $gameTitle gameplay...")
-        startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (captureAudio && Build.VERSION.SDK_INT >= 34) {
+                foregroundTypes = foregroundTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundTypes)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -99,8 +112,6 @@ class ScreenCaptureService : Service() {
             return
         }
         val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "auto"
-        val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
-
         if (resultData == null) {
             Log.e(TAG, "Result data is missing. User permission required.")
             reportBroadcastFailure("Android screen-capture permission data was missing.")
@@ -144,20 +155,36 @@ class ScreenCaptureService : Service() {
         room.connect(serverUrl, token)
         Log.i(TAG, "Connected to LiveKit room: ${room.name}")
 
-        // Enable screen sharing using LiveKit official first-class API
-        // setScreenShareEnabled encapsulates track creation, media projection binder, and publishing
+        // Publish screen video through LiveKit's native MediaProjection integration.
         room.localParticipant.setScreenShareEnabled(true, permissionIntent)
         Log.i(TAG, "Screen sharing published successfully via LiveKit LocalParticipant.")
-        eventListener?.invoke("gaminghub:native_broadcast_started", JSONObject().put("active", true))
 
-        // Internal Audio Capture (Android 10+ / API 29+)
-        if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
-            try {
-                setupInternalAudioCapture(mediaProjection!!, room)
-            } catch (e: Exception) {
-                Log.w(TAG, "Internal audio capture unsupported or rejected by target game: ${e.message}")
+        // LiveKit's ScreenAudioCapturer mixes device playback into a published audio track.
+        // It requires RECORD_AUDIO permission and a microphone foreground-service type.
+        if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val screenTrack = room.localParticipant
+                .getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
+            val audioTrack = room.localParticipant
+                .getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+
+            if (screenTrack == null || audioTrack == null) {
+                throw IllegalStateException("LiveKit did not create the screen or audio track required for internal audio capture.")
             }
+
+            // Do not capture the physical microphone; this track is for device/game playback only.
+            (room.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            val capturer = ScreenAudioCapturer.createFromScreenShareTrack(screenTrack)
+                ?: throw IllegalStateException("Unable to initialize LiveKit screen audio capture.")
+            capturer.gain = 0.1f
+            audioTrack.setAudioBufferCallback(capturer)
+            screenAudioCapturer = capturer
+            Log.i(TAG, "Internal gameplay audio attached to the LiveKit audio track.")
         }
+
+        eventListener?.invoke(
+            "gaminghub:native_broadcast_started",
+            JSONObject().put("active", true).put("audioEnabled", captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        )
     }
 
     private fun reportBroadcastFailure(message: String) {
@@ -167,61 +194,21 @@ class ScreenCaptureService : Service() {
         )
     }
 
-    /**
-     * Captures internal game audio via AudioPlaybackCaptureConfiguration (Android 10+)
-     */
-    private fun setupInternalAudioCapture(projection: MediaProjection, room: Room) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-
-        val config = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .build()
-
-        val audioFormat = AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(44100)
-            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-            .build()
-
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            44100,
-            AudioFormat.CHANNEL_IN_STEREO,
-            AudioFormat.ENCODING_PCM_16BIT
-        )
-
-        audioRecord = AudioRecord.Builder()
-            .setAudioPlaybackCaptureConfig(config)
-            .setAudioFormat(audioFormat)
-            .setBufferSizeInBytes(minBufferSize * 2)
-            .build()
-
-        audioRecord?.startRecording()
-        Log.i(TAG, "Internal game audio recording initialized successfully.")
-    }
-
     private fun handleStop() {
         serviceScope.launch {
             var stopError: String? = null
 
             try {
-                audioRecord?.stop()
+                val audioTrack = liveKitRoom?.localParticipant
+                    ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+                audioTrack?.setAudioBufferCallback(null)
+                screenAudioCapturer?.releaseAudioResources()
+                screenAudioCapturer = null
+                liveKitRoom?.localParticipant?.setMicrophoneEnabled(false)
+                (liveKitRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(true)
             } catch (e: Exception) {
-                stopError = stopError ?: e.message ?: "Unable to stop audio capture."
+                stopError = stopError ?: e.message ?: "Unable to release internal audio capture."
             }
-            try {
-                audioRecord?.release()
-            } catch (e: Exception) {
-                stopError = stopError ?: e.message ?: "Unable to release audio capture."
-            }
-            audioRecord = null
-
-            try {
-                internalAudioTrack?.stop()
-            } catch (e: Exception) {
-                stopError = stopError ?: e.message ?: "Unable to stop the internal audio track."
-            }
-            internalAudioTrack = null
 
             try {
                 liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
@@ -243,6 +230,7 @@ class ScreenCaptureService : Service() {
             }
             mediaProjection = null
 
+            captureInternalAudioEnabled = false
             Log.i(TAG, "Broadcast stop sequence completed.")
             val payload = JSONObject().put("success", stopError == null)
             if (stopError != null) payload.put("error", stopError)
@@ -254,7 +242,8 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         try {
-            audioRecord?.release()
+            screenAudioCapturer?.releaseAudioResources()
+            screenAudioCapturer = null
             mediaProjection?.stop()
         } catch (_: Exception) {
             // Best-effort release if Android destroys the service unexpectedly.
