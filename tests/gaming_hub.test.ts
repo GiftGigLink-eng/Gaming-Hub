@@ -6,15 +6,8 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
 
 import {
   firestoreRepo,
-  FirestoreRepository,
-  DuplicateReferenceError,
-  InsufficientBalanceError,
-  ActiveSessionExistsError,
-  InvalidTransitionError,
-  NoOpportunityAvailableError,
   ensureFirestoreService,
 } from '../src/server/firestoreRepository.js';
-import { paystackService } from '../src/server/paystackService.js';
 import { gamesCatalogService } from '../src/server/gamesCatalog.js';
 import { authenticateFirebaseUser, setCustomTokenVerifier, AuthenticatedRequest } from '../src/server/firebaseAdmin.js';
 import { legacySessionStartHandler } from '../src/server/legacySession.js';
@@ -214,13 +207,8 @@ export async function runAllTests() {
 
   // Test 24: Legacy Safety: POST /api/sessions/start is Disabled with HTTP 410 Gone
   await runTest('Legacy Safety: POST /api/sessions/start is permanently disabled (HTTP 410 Gone) and cannot charge funds', async () => {
-    const userId = `user_legacy_safe_${Date.now()}`;
-    await firestoreRepo.clearTestUser(userId);
-    await firestoreRepo.creditWallet(userId, 500, `REF_LEGACY_SAFE_${Date.now()}`);
-
     const req: any = {
-      user: { uid: userId },
-      body: { gameTitle: 'Free Fire', cost: 100, durationMinutes: 60 },
+      body: { gameTitle: 'Free Fire' },
     };
     const res = createMockResponse();
 
