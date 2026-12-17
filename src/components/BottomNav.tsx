@@ -6,26 +6,22 @@ export type TabType = 'hub' | 'sessions' | 'profile';
 interface BottomNavProps {
   activeTab: TabType;
   onChangeTab: (tab: TabType) => void;
-  hasActiveSession: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
-  hasActiveSession,
 }) => {
   const tabs = [
     {
       id: 'hub' as TabType,
       label: 'Hub',
       icon: Gamepad2,
-      badge: false,
     },
     {
       id: 'sessions' as TabType,
       label: 'Rooms',
       icon: Swords,
-      badge: hasActiveSession,
     },
     {
       id: 'profile' as TabType,
@@ -63,12 +59,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     isActive ? 'scale-110 stroke-[2.25] text-emerald-400' : 'stroke-[1.75]'
                   }`}
                 />
-                {tab.badge && (
-                  <span
-                    className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#07090E]"
-                    title="Active match ready"
-                  />
-                )}
               </div>
               <span
                 className={`text-[10px] mt-1 tracking-tight ${
