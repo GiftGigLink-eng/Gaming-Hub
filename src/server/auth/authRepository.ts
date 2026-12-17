@@ -1434,7 +1434,7 @@ export class AuthRepository {
     }
     if (!userId) throw new Error('userId is required.');
     const existing = this.memoryLegacyWallets.get(userId);
-    if (existing) return { ...existing };
+    if (existing) return existing;
     const wallet: Wallet = {
       id: userId,
       userId,
@@ -1443,7 +1443,7 @@ export class AuthRepository {
       updatedAt: new Date().toISOString(),
     };
     this.memoryLegacyWallets.set(userId, wallet);
-    return { ...wallet };
+    return wallet;
   }
 
   public async getUserProfile(userId: string): Promise<UserProfile | null> {
