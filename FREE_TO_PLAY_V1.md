@@ -12,6 +12,7 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 - Wallet controls have been removed from the app header and bottom navigation.
 - The main app experience is centered on game discovery, live rooms, and player profiles.
 - Recently played games are kept locally on the player's device, avoiding extra Firestore reads and writes.
+- The legacy authenticated `/api/games/recent` response is retained for compatibility with an empty list; current clients do not call it.
 - The account profile endpoint no longer creates a wallet as a side effect.
 - Legacy wallet, transaction, Paystack, and paid match-opportunity HTTP endpoints return HTTP 410 with a free-to-play explanation.
 - Firestore client rules no longer grant access to wallet, transaction, or paid match-opportunity collections. The global default-deny rule remains in place.
