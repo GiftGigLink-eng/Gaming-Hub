@@ -42,7 +42,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   const [featuredIndex, setFeaturedIndex] = useState(0);
 
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
-  const [purchasingGameId, setPurchasingGameId] = useState<string | null>(null);
   const [activeLaunchModal, setActiveLaunchModal] = useState<SupportedGame | null>(null);
   const [activeDetailsGame, setActiveDetailsGame] = useState<SupportedGame | null>(null);
   const [launchMessage, setLaunchMessage] = useState<string | null>(null);
@@ -140,13 +139,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   const currentFeatured = featuredGames[featuredIndex] || games[0];
 
-  // V1 is free-to-play: there are no paid passes or purchase actions.
-  const getGamePlayState = (_game: SupportedGame) => ({ status: 'available' as const });
-
-  const handlePurchase = async (game: SupportedGame) => {
-    setLaunchError('Gaming Hub is free-to-play. Select Launch to play ' + game.name + '.');
-  };
-
   // Authorize the catalog game, then dispatch through the Android bridge.
   const handleLaunchGame = async (game: SupportedGame) => {
     setLaunchError(null);
@@ -206,12 +198,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   // Render a single game card
   const renderGameCard = (game: SupportedGame, isMyGamesSection: boolean) => {
-    const oppState = getGamePlayState(game);
     const isInstalled = game.installationStatus === 'installed';
     const isNotInstalled = game.installationStatus === 'not_installed';
     const isUnverified = game.installationStatus === 'unknown' || game.installationStatus === 'unsupported';
     const isLaunching = launchingGameId === game.id;
-    const isPurchasing = false;
 
     return (
       <div
@@ -338,55 +328,24 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           {/* Action Button Section */}
           <div>
             {isInstalled ? (
-              /* Installed games can be launched without a paid pass. */
-              oppState?.status === 'available' ? (
-                <button
-                  type="button"
-                  onClick={() => handleLaunchGame(game)}
-                  disabled={isLaunching}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer"
-                >
-                  {isLaunching ? (
-                    <>
-                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                      <span>Launching...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-4 h-4 fill-zinc-950" />
-                      <span>Launch Match</span>
-                    </>
-                  )}
-                </button>
-              ) : oppState?.status === 'launched' ? (
-                <button
-                  type="button"
-                  onClick={() => handleLaunchGame(game)}
-                  disabled={isLaunching}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-[#131929] border border-cyan-500/50 hover:bg-cyan-950/40 text-cyan-300 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-98 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-cyan-300" />
-                  <span>Resume Match</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handlePurchase(game)}
-                  disabled={isPurchasing}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer disabled:opacity-50"
-                >
-                  {isPurchasing ? (
-                    <>
-                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                      <span>Securing Match...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Play Free</span>
-                    </>
-                  )}
-                </button>
-              )
+              <button
+                type="button"
+                onClick={() => handleLaunchGame(game)}
+                disabled={isLaunching}
+                className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer disabled:opacity-60"
+              >
+                {isLaunching ? (
+                  <>
+                    <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
+                    <span>Launching...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-zinc-950" />
+                    <span>Play Free</span>
+                  </>
+                )}
+              </button>
             ) : isNotInstalled ? (
               /* Uninstalled games link to the Play Store. */
               <div className="space-y-1.5">
@@ -518,80 +477,35 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
               {/* Action Bar */}
               <div className="flex flex-wrap items-center gap-3">
-                {(() => {
-                  const featOppState = getGamePlayState(currentFeatured);
-                  const isLaunching = launchingGameId === currentFeatured.id;
-                  const isPurchasing = purchasingGameId === currentFeatured.id;
-                  const isFeatInstalled = currentFeatured.installationStatus === 'installed';
-
-                  if (!isFeatInstalled) {
-                    return currentFeatured.playStoreUrl ? (
-                      <a
-                        href={currentFeatured.playStoreUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all border border-white/10"
-                      >
-                        <ExternalLink className="w-4 h-4 text-emerald-400" />
-                        <span>Install on Google Play</span>
-                      </a>
+                {currentFeatured.installationStatus === 'installed' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGame(currentFeatured)}
+                    disabled={launchingGameId === currentFeatured.id}
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-60"
+                  >
+                    {launchingGameId === currentFeatured.id ? (
+                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
                     ) : (
-                      <span className="text-xs text-zinc-400 font-semibold px-4 py-2 rounded-xl bg-zinc-900 border border-white/5">
-                        Install required to play
-                      </span>
-                    );
-                  }
-
-                  if (featOppState?.status === 'available') {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchGame(currentFeatured)}
-                        disabled={isLaunching}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer"
-                      >
-                        {isLaunching ? (
-                          <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                        ) : (
-                          <Play className="w-4 h-4 fill-zinc-950" />
-                        )}
-                        <span>Launch Match</span>
-                      </button>
-                    );
-                  } else if (featOppState?.status === 'launched') {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchGame(currentFeatured)}
-                        disabled={isLaunching}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0E121E] border border-emerald-500/50 hover:bg-emerald-950/40 text-emerald-300 font-black text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-                      >
-                        <Play className="w-4 h-4 fill-emerald-300" />
-                        <span>Resume Match</span>
-                      </button>
-                    );
-                  } else {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handlePurchase(currentFeatured)}
-                        disabled={isPurchasing}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                      >
-                        {isPurchasing ? (
-                          <>
-                            <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                            <span>Securing Match...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Play Free</span>
-                          </>
-                        )}
-                      </button>
-                    );
-                  }
-                })()}
+                      <Play className="w-4 h-4 fill-zinc-950" />
+                    )}
+                    <span>Play Free</span>
+                  </button>
+                ) : currentFeatured.playStoreUrl ? (
+                  <a
+                    href={currentFeatured.playStoreUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all border border-white/10"
+                  >
+                    <ExternalLink className="w-4 h-4 text-emerald-400" />
+                    <span>Install on Google Play</span>
+                  </a>
+                ) : (
+                  <span className="text-xs text-zinc-400 font-semibold px-4 py-2 rounded-xl bg-zinc-900 border border-white/5">
+                    Install required to play
+                  </span>
+                )}
 
                 {/* Secondary details trigger */}
                 <button
