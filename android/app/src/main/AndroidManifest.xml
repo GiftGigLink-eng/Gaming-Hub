@@ -9,6 +9,7 @@
     <!-- Foreground Service permissions for Android 9+ (API 28+) and Android 14+ (API 34+) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
 
     <!-- Audio permissions for internal game audio and mic fallback -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -66,7 +67,7 @@
             android:name=".broadcaster.ScreenCaptureService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
+            android:foregroundServiceType="mediaProjection|microphone" />
 
         <!-- AI Match Observer Foreground Service for low-power, local on-device frame observation -->
         <service
