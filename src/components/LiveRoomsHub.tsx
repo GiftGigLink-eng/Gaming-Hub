@@ -78,6 +78,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdRoomPin, setCreatedRoomPin] = useState<{ pin: string; roomId: string } | null>(null);
   const [pendingCreatedRoom, setPendingCreatedRoom] = useState<MatchRoom | null>(null);
+  const [pinCopyNotice, setPinCopyNotice] = useState<string | null>(null);
 
   // Direct Join by Code / PIN prompt state
   const [joinCode, setJoinCode] = useState('');
@@ -172,6 +173,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
       if (data.pin) {
         // Keep the room view closed until the host has seen and copied the one-time PIN.
         setPendingCreatedRoom(data.room);
+        setPinCopyNotice(null);
         setCreatedRoomPin({ pin: data.pin, roomId: data.room.id });
       } else {
         onSelectRoom(data.room);
@@ -396,17 +398,20 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
             <div className="p-4 rounded-2xl bg-zinc-950 border border-white/[0.08] text-center font-mono font-black text-2xl text-amber-400 tracking-widest">
               {createdRoomPin.pin}
             </div>
+            {pinCopyNotice && (
+              <p className="text-[11px] text-center text-amber-200" role="status">{pinCopyNotice}</p>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => {
                   if (!navigator.clipboard?.writeText) {
-                    setJoinError('Clipboard is unavailable. Select and copy the PIN manually, then continue.');
+                    setPinCopyNotice('Clipboard is unavailable. Select and copy the PIN manually, then continue.');
                     return;
                   }
                   void navigator.clipboard.writeText(createdRoomPin.pin)
-                    .then(() => setJoinError('PIN copied. Continue when you are ready.'))
-                    .catch(() => setJoinError('Clipboard is unavailable. Select and copy the PIN manually, then continue.'));
+                    .then(() => setPinCopyNotice('PIN copied. Continue when you are ready.'))
+                    .catch(() => setPinCopyNotice('Clipboard is unavailable. Select and copy the PIN manually, then continue.'));
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
@@ -419,7 +424,7 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
                   setCreatedRoomPin(null);
                   if (pendingCreatedRoom) onSelectRoom(pendingCreatedRoom);
                   setPendingCreatedRoom(null);
-                  setJoinError(null);
+                  setPinCopyNotice(null);
                 }}
                 className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors cursor-pointer"
               >
