@@ -7,6 +7,7 @@ import { getAdminApp } from './firebaseAdmin.js';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
   GamingSession,
+  SupportedGame,
   MatchOpportunity,
   OpportunityStatus,
   Transaction,
@@ -253,19 +254,24 @@ export class FirestoreRepository {
   public async upsertUser(user: UserProfile): Promise<UserProfile> {
     const docRef = this.db.collection('users').doc(user.id);
     await docRef.set(user, { merge: true });
-    // Ensure wallet document exists with 0 starting balance (no fake balance)
-    const walletRef = this.db.collection('wallets').doc(user.id);
-    const walletSnap = await walletRef.get();
-    if (!walletSnap.exists) {
-      await walletRef.set({
-        id: user.id,
-        userId: user.id,
-        balance: 0,
-        currency: 'NGN',
-        updatedAt: new Date().toISOString(),
-      });
-    }
     return user;
+  }
+
+  // Custom games are private to their owner and persisted server-side.
+  public async saveCustomGame(userId: string, game: SupportedGame): Promise<void> {
+    if (!userId || !game.isCustom || game.addedBy !== userId || !game.id.startsWith('custom_')) {
+      throw new RoomValidationError('Invalid custom game ownership or identifier.');
+    }
+    const gameRef = this.db.collection('user_custom_games').doc(userId).collection('games').doc(game.id);
+    await gameRef.create(game);
+  }
+
+  public async getCustomGames(userId: string): Promise<SupportedGame[]> {
+    if (!userId) return [];
+    const snapshot = await this.db.collection('user_custom_games').doc(userId).collection('games').get();
+    return snapshot.docs
+      .map((doc) => doc.data() as SupportedGame)
+      .filter((game) => game.isCustom === true && game.addedBy === userId);
   }
 
   // Wallet management (Persistent in Firestore /wallets collection)

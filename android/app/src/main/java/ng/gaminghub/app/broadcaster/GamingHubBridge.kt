@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.webkit.JavascriptInterface
+import ng.gaminghub.app.MainActivity
 import ng.gaminghub.app.observer.AIMatchObserverService
 import org.json.JSONObject
 
@@ -21,6 +22,7 @@ class GamingHubBridge(private val activity: Activity) {
     companion object {
         const val REQUEST_MEDIA_PROJECTION = 1001
         const val REQUEST_MEDIA_OBSERVER = 1002
+        const val REQUEST_RECORD_AUDIO = 1003
 
         var pendingBroadcastOptions: JSONObject? = null
         var pendingObserverOptions: JSONObject? = null
@@ -47,14 +49,14 @@ class GamingHubBridge(private val activity: Activity) {
             val options = JSONObject(optionsJson)
             pendingBroadcastOptions = options
 
-            val projectionManager = activity.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val captureIntent = projectionManager.createScreenCaptureIntent()
-
-            // Launches Android system permission dialog ("Gaming Hub will start capturing everything...")
-            activity.startActivityForResult(captureIntent, REQUEST_MEDIA_PROJECTION)
+            // Runtime RECORD_AUDIO permission must be granted before LiveKit can publish
+            // the captured device/game playback track. MainActivity then requests MediaProjection.
+            activity.runOnUiThread {
+                (activity as? MainActivity)?.requestBroadcastStart()
+            }
 
             result.put("success", true)
-            result.put("message", "Requested system screen broadcast consent dialog")
+            result.put("message", "Requested broadcast permissions")
         } catch (e: Exception) {
             result.put("success", false)
             result.put("error", e.message ?: "Failed to initiate screen broadcast")

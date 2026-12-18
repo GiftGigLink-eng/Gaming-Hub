@@ -2,9 +2,12 @@ name: Backend Authentication CI
 
 on:
   push:
-    branches: [ main, master, stage-3-3-verification ]
+    branches: [ main, master, stage-3-3-verification, maintenance/free-to-play-redesign ]
     paths:
       - 'src/server/**'
+      - 'src/**'
+      - 'index.html'
+      - 'public/**'
       - 'server.ts'
       - 'SECURITY_DEPLOYMENT.md'
       - 'src/lib/**'
@@ -94,6 +97,9 @@ jobs:
           npm run test:auth:real
           npm run test:auth:stage33
 
+      - name: Run free-to-play regression tests
+        run: npm run test:free-to-play
+
       - name: Verify Active Java 21 Runtime Before Emulator Execution
         run: |
           echo "$JAVA_HOME"
@@ -115,7 +121,7 @@ jobs:
           FIRESTORE_EMULATOR_HOST: '127.0.0.1:8085'
           GCLOUD_PROJECT: 'demo-gaminghub-auth-test'
         run: |
-          npx --yes firebase-tools@15.35.0 emulators:exec --only firestore --project demo-gaminghub-auth-test "STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:dual && STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:emulator"
+          npx --yes firebase-tools@15.35.0 emulators:exec --only firestore --project demo-gaminghub-auth-test "STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:dual && STRICT_EMULATOR_REQUIRED=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm run test:auth:emulator && FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 GCLOUD_PROJECT=demo-gaminghub-auth-test npm test"
 
       - name: Run production auth persistence security tests
         run: npx tsx tests/auth_repository_production_security.test.ts

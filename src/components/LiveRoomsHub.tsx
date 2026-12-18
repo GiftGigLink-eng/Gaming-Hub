@@ -24,6 +24,8 @@ import {
 import { MatchRoom, SupportedGame, UserProfile } from '../types.js';
 import { authFetch } from '../lib/firebase.js';
 
+const EMPTY_SUPPORTED_GAMES: SupportedGame[] = [];
+
 interface LiveRoomsHubProps {
   currentUser: UserProfile | null;
   supportedGames?: SupportedGame[];
@@ -33,7 +35,7 @@ interface LiveRoomsHubProps {
 
 export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   currentUser,
-  supportedGames = [],
+  supportedGames = EMPTY_SUPPORTED_GAMES,
   onSelectRoom,
   onOpenAuth,
 }) => {
@@ -49,24 +51,32 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   useEffect(() => {
     if (supportedGames.length > 0) {
       setGames(supportedGames);
+      setCreateGameId((current) =>
+        supportedGames.some((game) => game.id === current) ? current : supportedGames[0].id
+      );
     } else {
-      fetch('/api/games')
+      // Clear account-scoped custom games before fetching the next signed-in player's catalog.
+      setGames([]);
+      setCreateGameId('');
+      authFetch('/api/games')
         .then((res) => res.json())
         .then((data) => {
           if (data.success && Array.isArray(data.games)) {
             setGames(data.games);
-            if (data.games.length > 0 && !createGameId) {
-              setCreateGameId(data.games[0].id);
+            if (data.games.length > 0) {
+              setCreateGameId((current) =>
+                data.games.some((game: SupportedGame) => game.id === current) ? current : data.games[0].id
+              );
             }
           }
         })
         .catch(() => {});
     }
-  }, [supportedGames]);
+  }, [supportedGames, currentUser?.id]);
 
   // Create Room Modal state
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [createGameId, setCreateGameId] = useState(supportedGames[0]?.id || 'freefire');
+  const [createGameId, setCreateGameId] = useState(supportedGames[0]?.id || '');
   const [createTitle, setCreateTitle] = useState('');
   const [createVisibility, setCreateVisibility] = useState<'public' | 'private'>('public');
   const [createCapacity, setCreateCapacity] = useState<number>(4);
@@ -74,6 +84,8 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdRoomPin, setCreatedRoomPin] = useState<{ pin: string; roomId: string } | null>(null);
+  const [pendingCreatedRoom, setPendingCreatedRoom] = useState<MatchRoom | null>(null);
+  const [pinCopyNotice, setPinCopyNotice] = useState<string | null>(null);
 
   // Direct Join by Code / PIN prompt state
   const [joinCode, setJoinCode] = useState('');
@@ -130,6 +142,10 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
       setCreateError('Room title cannot exceed 60 characters.');
       return;
     }
+    if (!createGameId || !games.some((game) => game.id === createGameId)) {
+      setCreateError('Select a supported game before creating a room.');
+      return;
+    }
 
     const selectedGame = games.find((g) => g.id === createGameId);
     const gameTitle = selectedGame?.name || createGameId;
@@ -162,9 +178,13 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
       fetchRooms();
 
       if (data.pin) {
+        // Keep the room view closed until the host has seen and copied the one-time PIN.
+        setPendingCreatedRoom(data.room);
+        setPinCopyNotice(null);
         setCreatedRoomPin({ pin: data.pin, roomId: data.room.id });
+      } else {
+        onSelectRoom(data.room);
       }
-      onSelectRoom(data.room);
     } catch (err: any) {
       setCreateError(err.message || 'Error creating room.');
     } finally {
@@ -222,18 +242,16 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
     }
 
     try {
-      const res = await authFetch(`/api/rooms/${room.id}/join`, {
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(room.id)}/join`, {
         method: 'POST',
       });
       const data = await res.json();
-      if (data.success && data.room) {
-        onSelectRoom(data.room);
-      } else {
-        // Fallback to viewing room even if already participant
-        onSelectRoom(room);
+      if (!res.ok || !data.success || !data.room) {
+        throw new Error(data.error || 'Unable to join this room. Please refresh and try again.');
       }
-    } catch (err) {
-      onSelectRoom(room);
+      onSelectRoom(data.room);
+    } catch (err: any) {
+      setError(err.message || 'Unable to join this room. Please check your connection and try again.');
     }
   };
 
@@ -387,17 +405,37 @@ export const LiveRoomsHub: React.FC<LiveRoomsHubProps> = ({
             <div className="p-4 rounded-2xl bg-zinc-950 border border-white/[0.08] text-center font-mono font-black text-2xl text-amber-400 tracking-widest">
               {createdRoomPin.pin}
             </div>
+            {pinCopyNotice && (
+              <p className="text-[11px] text-center text-amber-200" role="status">{pinCopyNotice}</p>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => {
-                  navigator.clipboard.writeText(createdRoomPin.pin);
-                  setCreatedRoomPin(null);
+                  if (!navigator.clipboard?.writeText) {
+                    setPinCopyNotice('Clipboard is unavailable. Select and copy the PIN manually, then continue.');
+                    return;
+                  }
+                  void navigator.clipboard.writeText(createdRoomPin.pin)
+                    .then(() => setPinCopyNotice('PIN copied. Continue when you are ready.'))
+                    .catch(() => setPinCopyNotice('Clipboard is unavailable. Select and copy the PIN manually, then continue.'));
                 }}
-                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-black text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
-                <span>Copy & Proceed</span>
+                <span>Copy PIN</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreatedRoomPin(null);
+                  if (pendingCreatedRoom) onSelectRoom(pendingCreatedRoom);
+                  setPendingCreatedRoom(null);
+                  setPinCopyNotice(null);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-black text-xs transition-colors cursor-pointer"
+              >
+                Continue
               </button>
             </div>
           </div>

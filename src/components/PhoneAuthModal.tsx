@@ -101,7 +101,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
           const firebaseUser = userCredential.user;
           const token = await firebaseUser.getIdToken();
 
-          // Initialize or fetch user profile & wallet on server
+          // Initialize or fetch the free-to-play player profile on server
           const res = await fetch('/api/auth/user', {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -191,7 +191,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
           // Existing Firebase account detected: prompt linking flow with ownership verification
           setAuthMode('link_account');
           setError(
-            'An existing Gaming Hub player account was found with this email. Please verify your existing password to link independent credentials without losing your identity or wallet balance.'
+            'An existing Gaming Hub player account was found with this email. Please verify your existing password to link independent credentials without losing your existing player identity.'
           );
           return;
         }
@@ -200,7 +200,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
         throw apiErr;
       }
 
-      // Fetch user profile and wallet to synchronize state
+      // Fetch the free-to-play player profile to synchronize state
       const res = await authManager.fetch('/api/auth/user');
       const data = await res.json();
       const finalUser: UserProfile = data.user || {
@@ -253,7 +253,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
       });
 
       if (loginResult.success) {
-        // Fetch synchronized profile & wallet via authManager
+        // Fetch the synchronized free-to-play profile via authManager
         const res = await authManager.fetch('/api/auth/user');
         const data = await res.json();
         const profile: UserProfile = data.user || {
@@ -281,7 +281,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
           const fbToken = await fbCred.user.getIdToken();
 
           if (fbToken) {
-            // Unmigrated Firebase user authenticated! Automatically link credentials to preserve UID & wallet
+            // Unmigrated Firebase user authenticated! Link credentials while preserving the existing UID
             const linkResult = await authManager.linkCredentials({
               firebaseIdToken: fbToken,
               password,
@@ -377,7 +377,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
         throw apiErr;
       }
 
-      // 3. Fetch synchronized profile & wallet
+      // 3. Fetch the synchronized free-to-play profile
       const res = await authManager.fetch('/api/auth/user');
       const data = await res.json();
       const profile: UserProfile = data.user || {
@@ -388,7 +388,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
         createdAt: new Date().toISOString(),
       };
 
-      setSuccessMsg(`Credentials linked! Welcome, ${profile.displayName}! Your wallet and identity are preserved.`);
+      setSuccessMsg(`Credentials linked! Welcome, ${profile.displayName}! Your player identity is preserved.`);
       onLoginSuccess(profile);
       setTimeout(() => {
         onClose();
@@ -583,7 +583,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
             <div className="p-3.5 rounded-2xl bg-emerald-950/30 border border-emerald-900/40 flex items-center gap-2.5 text-xs text-emerald-300">
               <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
               <span className="text-[11px] leading-relaxed">
-                Wallet balance and ₦100 match passes are securely synchronized with Firestore.
+                Your player identity and account profile are synchronized with Firestore.
               </span>
             </div>
 
@@ -871,7 +871,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
                     <span>Existing Account Upgrade</span>
                   </div>
                   <p className="text-[11px] text-amber-300/90 leading-normal">
-                    An existing Gaming Hub player profile exists for this email. Verify your current password to link independent credentials. Your gamer ID, wallet balance, and match passes will remain completely intact.
+                    An existing Gaming Hub player profile exists for this email. Verify your current password to link independent credentials. Your gamer ID and player identity will remain intact.
                   </p>
                 </div>
 

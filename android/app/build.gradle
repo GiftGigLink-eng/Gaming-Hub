@@ -15,8 +15,17 @@ android {
         versionName "1.0.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+
+        // Supply the deployed HTTPS web-app URL at build time; never bake in a stale host.
+        def webAppUrl = providers.gradleProperty("GAMING_HUB_WEB_URL")
+            .orElse(providers.environmentVariable("GAMING_HUB_WEB_URL"))
+            .getOrElse("")
+        buildConfigField "String", "WEB_APP_URL", "\"${webAppUrl.replace('\\', '\\\\').replace('"', '\\\"')}\""
     }
 
+    buildFeatures {
+        buildConfig true
+    }
     buildTypes {
         release {
             minifyEnabled false

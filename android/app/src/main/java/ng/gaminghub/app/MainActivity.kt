@@ -1,6 +1,8 @@
 package ng.gaminghub.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -9,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -40,6 +43,49 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val isSignInInProgress = AtomicBoolean(false)
 
+    /**
+     * Request audio-capture permission before MediaProjection when the player opted in.
+     * If permission is denied, continue with video-only broadcast rather than failing the stream.
+     */
+    fun requestBroadcastStart() {
+        val options = GamingHubBridge.pendingBroadcastOptions
+        val wantsInternalAudio = options?.optBoolean("captureInternalAudio", true) ?: false
+        if (wantsInternalAudio &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                GamingHubBridge.REQUEST_RECORD_AUDIO
+            )
+        } else {
+            launchScreenCaptureConsent()
+        }
+    }
+
+    private fun launchScreenCaptureConsent() {
+        val projectionManager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+        startActivityForResult(projectionManager.createScreenCaptureIntent(), GamingHubBridge.REQUEST_MEDIA_PROJECTION)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != GamingHubBridge.REQUEST_RECORD_AUDIO) return
+
+        if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+            GamingHubBridge.pendingBroadcastOptions?.put("captureInternalAudio", false)
+            dispatchObserverEvent(
+                "gaminghub:native_broadcast_audio_unavailable",
+                JSONObject().put("reason", "RECORD_AUDIO permission was not granted; continuing with video only.")
+            )
+        }
+        launchScreenCaptureConsent()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -65,9 +111,31 @@ class MainActivity : AppCompatActivity() {
         AIMatchObserverService.eventListener = { event, payload ->
             dispatchObserverEvent(event, payload)
         }
+        ScreenCaptureService.eventListener = { event, payload ->
+            if (event == "gaminghub:native_broadcast_denied" || event == "gaminghub:native_broadcast_stopped") {
+                GamingHubBridge.pendingBroadcastOptions = null
+            }
+            dispatchObserverEvent(event, payload)
+        }
 
         // Load the Gaming Hub web app
-        webView.loadUrl("https://ais-dev-r3pz3vsqrgvcuj3brgk6ae-193674771200.europe-west2.run.app")
+        val webAppUrl = BuildConfig.WEB_APP_URL.trim()
+        if (webAppUrl.isEmpty()) {
+            webView.loadData(
+                "<html><body style='font-family:sans-serif;background:#07090E;color:#fff;padding:24px'>" +
+                    "<h2>Gaming Hub is not configured</h2>" +
+                    "<p>Build the Android app with the GAMING_HUB_WEB_URL Gradle property set to the deployed HTTPS web-app URL.</p>" +
+                    "</body></html>",
+                "text/html",
+                "UTF-8"
+            )
+        } else {
+            val parsedUrl = android.net.Uri.parse(webAppUrl)
+            require(parsedUrl.scheme == "https" && !parsedUrl.host.isNullOrBlank()) {
+                "GAMING_HUB_WEB_URL must be a valid HTTPS URL."
+            }
+            webView.loadUrl(webAppUrl)
+        }
     }
 
     /**
@@ -211,12 +279,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
 
-                webView.post {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_started', { detail: { active: true } }));",
-                        null
-                    )
-                }
             } else {
                 GamingHubBridge.pendingBroadcastOptions = null
                 webView.post {

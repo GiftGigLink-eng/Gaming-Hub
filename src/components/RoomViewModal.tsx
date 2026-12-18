@@ -88,6 +88,37 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!roomId) return;
 
     let unsubscribe: (() => void) | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+    // The Firebase client listener is realtime when the browser has a Firebase
+    // identity. Independent Gaming Hub JWT sessions cannot read Firestore directly,
+    // so fall back to the authenticated server endpoint when the listener is denied.
+    const refreshRoomFromApi = async () => {
+      try {
+        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}`);
+        const data = await response.json();
+        if (response.status === 404 || data.code === 'ROOM_NOT_FOUND') {
+          onRoomUpdated(null);
+          onClose();
+          return;
+        }
+        if (!response.ok || !data.success || !data.room || data.isPreview) return;
+        const updatedRoom = data.room as MatchRoom;
+        setCurrentRoom(updatedRoom);
+        onRoomUpdated(updatedRoom);
+      } catch (error) {
+        console.warn('[RoomViewModal] room refresh fallback unavailable:', error);
+      }
+    };
+
+    const startApiFallback = () => {
+      if (fallbackInterval) return;
+      void refreshRoomFromApi();
+      fallbackInterval = setInterval(() => {
+        void refreshRoomFromApi();
+      }, 8000);
+    };
+
     try {
       const roomDocRef = doc(db, 'rooms', roomId);
       unsubscribe = onSnapshot(
@@ -104,15 +135,18 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
           }
         },
         (err) => {
-          console.warn('[RoomViewModal] room doc listener note:', err.message);
+          console.warn('[RoomViewModal] Firestore room listener unavailable; using authenticated API polling:', err.message);
+          startApiFallback();
         }
       );
     } catch (err) {
-      console.warn('[RoomViewModal] room doc listener init error:', err);
+      console.warn('[RoomViewModal] room doc listener init error; using authenticated API polling:', err);
+      startApiFallback();
     }
 
     return () => {
       if (unsubscribe) unsubscribe();
+      if (fallbackInterval) clearInterval(fallbackInterval);
     };
   }, [roomId, onRoomUpdated, onClose]);
 
@@ -121,6 +155,29 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!roomId) return;
 
     let unsubscribe: (() => void) | null = null;
+    let fallbackInterval: ReturnType<typeof setInterval> | null = null;
+
+    const refreshMessagesFromApi = async () => {
+      try {
+        const response = await authFetch(`/api/rooms/${encodeURIComponent(roomId)}/messages?limit=100`);
+        const data = await response.json();
+        if (response.ok && data.success && Array.isArray(data.messages)) {
+          setMessages(data.messages);
+          setTimeout(scrollToBottom, 50);
+        }
+      } catch (error) {
+        console.warn('[RoomViewModal] chat API fallback unavailable:', error);
+      }
+    };
+
+    const startApiFallback = () => {
+      if (fallbackInterval) return;
+      void refreshMessagesFromApi();
+      fallbackInterval = setInterval(() => {
+        void refreshMessagesFromApi();
+      }, 8000);
+    };
+
     try {
       const messagesRef = collection(db, 'rooms', roomId, 'messages');
       const q = query(messagesRef, orderBy('createdAt', 'asc'), limit(100));
@@ -135,26 +192,19 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
           setMessages(list);
           setTimeout(scrollToBottom, 50);
         },
-        async (error) => {
-          console.warn('[onSnapshot fallback to API poll]:', error.message);
-          try {
-            const res = await authFetch(`/api/rooms/${roomId}/messages`);
-            const data = await res.json();
-            if (data.success && Array.isArray(data.messages)) {
-              setMessages(data.messages);
-              setTimeout(scrollToBottom, 50);
-            }
-          } catch (e) {
-            // silent fallback
-          }
+        (error) => {
+          console.warn('[RoomViewModal] Firestore chat listener unavailable; using authenticated API polling:', error.message);
+          startApiFallback();
         }
       );
     } catch (err: any) {
-      console.warn('[RoomViewModal] onSnapshot setup error:', err);
+      console.warn('[RoomViewModal] Firestore chat listener setup failed; using authenticated API polling:', err);
+      startApiFallback();
     }
 
     return () => {
       if (unsubscribe) unsubscribe();
+      if (fallbackInterval) clearInterval(fallbackInterval);
     };
   }, [roomId]);
 
@@ -162,20 +212,15 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
   const sendViewerLeave = useCallback(() => {
     if (!roomId || !currentUser) return;
     try {
-      // Use navigator.sendBeacon or fetch with keepalive to ensure clean disconnect
-      const token = (currentUser as any)?.accessToken || '';
-      const payload = JSON.stringify({});
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) headers['Authorization'] = `Bearer ${token}`;
-
-      fetch(`/api/rooms/${roomId}/viewers/leave`, {
+      // authFetch attaches the active Gaming Hub or Firebase token before sending the keepalive request.
+      void authFetch(`/api/rooms/${encodeURIComponent(roomId)}/viewers/leave`, {
         method: 'POST',
-        headers,
-        body: payload,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
         keepalive: true,
       }).catch(() => {});
-    } catch (e) {
-      // silent catch on exit
+    } catch {
+      // Best-effort cleanup during page exit.
     }
   }, [roomId, currentUser]);
 
@@ -270,16 +315,17 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
     if (!currentUser) return;
     setIsJoiningSquad(true);
     try {
-      const res = await authFetch(`/api/rooms/${currentRoom.id}/join`, {
+      const res = await authFetch(`/api/rooms/${encodeURIComponent(currentRoom.id)}/join`, {
         method: 'POST',
       });
       const data = await res.json();
-      if (data.success && data.room) {
-        setCurrentRoom(data.room);
-        onRoomUpdated(data.room);
+      if (!res.ok || !data.success || !data.room) {
+        throw new Error(data.error || 'Unable to join this room. Please try again.');
       }
+      setCurrentRoom(data.room);
+      onRoomUpdated(data.room);
     } catch (err: any) {
-      console.warn('Failed to join squad:', err);
+      setChatError(err.message || 'Unable to join this room. Please check your connection.');
     } finally {
       setIsJoiningSquad(false);
     }
@@ -293,7 +339,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
   };
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}?room=${currentRoom.id}`;
+    const url = `${window.location.origin}?room=${encodeURIComponent(currentRoom.id)}`;
     navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
@@ -559,7 +605,7 @@ export const RoomViewModal: React.FC<RoomViewModalProps> = ({
                 type="button"
                 onClick={handleCopyLink}
                 className="p-1.5 rounded-lg bg-zinc-900 border border-white/10 hover:border-emerald-500/50 text-zinc-300 hover:text-white transition-all cursor-pointer"
-                title="Copy Invite Link"
+                title="Copy Room Link"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
               </button>

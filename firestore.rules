@@ -56,20 +56,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Wallets collection: Client writes are strictly FORBIDDEN to prevent balance manipulation.
-    // Balances are only updated via trusted server endpoints (/api/paystack/verify, /api/sessions/start).
-    match /wallets/{userId} {
-      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update, delete: if false;
-    }
-
-    // Transactions ledger: Read-only for owner, immutable, written strictly server-side.
-    match /transactions/{transactionId} {
-      allow get: if isValidId(transactionId) && isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create, update, delete: if false;
-    }
+    // Wallet, transaction and paid-opportunity collections are retired for free-to-play V1.
+    // The global default-deny rule above blocks all client access; trusted server-side legacy data is not deleted.
 
     // Sessions collection: Read-only for owner, created and timed strictly server-side (legacy).
     match /sessions/{sessionId} {
@@ -78,12 +66,7 @@ service cloud.firestore {
       allow create, update, delete: if false;
     }
 
-    // Match Opportunities collection: Read-only for owner or admin; writes strictly server-side.
-    match /match_opportunities/{opportunityId} {
-      allow get: if isValidId(opportunityId) && isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-      allow create, update, delete: if false;
-    }
+    // Paid match-opportunity collection is retired. No client access is granted.
 
     // Live Match Rooms: Public rooms or member access for private rooms; mutations handled server-authoritatively.
     match /rooms/{roomId} {

@@ -7,24 +7,31 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioPlaybackCaptureConfiguration
-import android.media.AudioRecord
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
 import io.livekit.android.LiveKit
-import io.livekit.android.room.Room
+import io.livekit.android.audio.ScreenAudioCapturer
 import io.livekit.android.room.track.LocalAudioTrack
+import io.livekit.android.room.track.LocalVideoTrack
+import io.livekit.android.room.track.Track
+import io.livekit.android.room.track.ScreenSharePresets
+import io.livekit.android.room.track.VideoCaptureParameter
+import io.livekit.android.room.track.VideoEncoding
+import io.livekit.android.room.track.VideoTrackPublishDefaults
+import livekit.org.webrtc.audio.JavaAudioDeviceModule
+import io.livekit.android.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * Android Foreground Service for capturing mobile game screen and internal audio
@@ -48,13 +55,15 @@ class ScreenCaptureService : Service() {
         const val EXTRA_QUALITY = "extra_quality"
         const val EXTRA_CAPTURE_AUDIO = "extra_capture_audio"
         const val EXTRA_GAME_TITLE = "extra_game_title"
+
+        @Volatile
+        var eventListener: ((String, JSONObject) -> Unit)? = null
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var mediaProjection: MediaProjection? = null
     private var liveKitRoom: Room? = null
-    private var internalAudioTrack: LocalAudioTrack? = null
-    private var audioRecord: AudioRecord? = null
+    private var screenAudioCapturer: ScreenAudioCapturer? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -76,8 +85,17 @@ class ScreenCaptureService : Service() {
 
     private fun handleStart(intent: Intent) {
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
+        val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
         val notification = createNotification("Transmitting $gameTitle gameplay...")
-        startForeground(NOTIFICATION_ID, notification)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            if (captureAudio && Build.VERSION.SDK_INT >= 34) {
+                foregroundTypes = foregroundTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundTypes)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
         val resultData: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -86,14 +104,18 @@ class ScreenCaptureService : Service() {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(EXTRA_RESULT_DATA)
         }
-        val roomId = intent.getStringExtra(EXTRA_ROOM_ID) ?: return
-        val token = intent.getStringExtra(EXTRA_TOKEN) ?: return
-        val serverUrl = intent.getStringExtra(EXTRA_SERVER_URL) ?: return
+        val roomId = intent.getStringExtra(EXTRA_ROOM_ID)
+        val token = intent.getStringExtra(EXTRA_TOKEN)
+        val serverUrl = intent.getStringExtra(EXTRA_SERVER_URL)
+        if (roomId.isNullOrBlank() || token.isNullOrBlank() || serverUrl.isNullOrBlank()) {
+            reportBroadcastFailure("Missing required LiveKit room, token, or server URL.")
+            stopSelf()
+            return
+        }
         val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "auto"
-        val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
-
         if (resultData == null) {
             Log.e(TAG, "Result data is missing. User permission required.")
+            reportBroadcastFailure("Android screen-capture permission data was missing.")
             stopSelf()
             return
         }
@@ -103,6 +125,7 @@ class ScreenCaptureService : Service() {
 
         if (mediaProjection == null) {
             Log.e(TAG, "Failed to acquire MediaProjection token")
+            reportBroadcastFailure("Android could not initialize screen capture.")
             stopSelf()
             return
         }
@@ -113,6 +136,7 @@ class ScreenCaptureService : Service() {
                 connectAndPublish(serverUrl, token, quality, captureAudio, resultData)
             } catch (e: Exception) {
                 Log.e(TAG, "Error connecting LiveKit room: ${e.message}", e)
+                reportBroadcastFailure(e.message ?: "Unable to connect and publish to LiveKit.")
                 stopSelf()
             }
         }
@@ -132,89 +156,129 @@ class ScreenCaptureService : Service() {
         room.connect(serverUrl, token)
         Log.i(TAG, "Connected to LiveKit room: ${room.name}")
 
-        // Enable screen sharing using LiveKit official first-class API
-        // setScreenShareEnabled encapsulates track creation, media projection binder, and publishing
+        // Apply the selected capture resolution and publish bitrate before creating the screen track.
+        val captureParams: VideoCaptureParameter
+        val videoEncoding: VideoEncoding
+        when (quality.lowercase()) {
+            "360p" -> {
+                captureParams = ScreenSharePresets.H360_FPS15.capture
+                videoEncoding = VideoEncoding(700_000, 15)
+            }
+            "480p" -> {
+                captureParams = VideoCaptureParameter(854, 480, 15)
+                videoEncoding = VideoEncoding(1_500_000, 15)
+            }
+            "720p" -> {
+                captureParams = VideoCaptureParameter(1280, 720, 30)
+                videoEncoding = VideoEncoding(2_500_000, 30)
+            }
+            else -> {
+                // "auto" uses a 720p/15fps ceiling and a lower bitrate for mobile data efficiency.
+                captureParams = ScreenSharePresets.H720_FPS15.capture
+                videoEncoding = VideoEncoding(1_800_000, 15)
+            }
+        }
+        room.localParticipant.screenShareTrackCaptureDefaults =
+            room.localParticipant.screenShareTrackCaptureDefaults.copy(captureParams = captureParams)
+        room.localParticipant.screenShareTrackPublishDefaults =
+            VideoTrackPublishDefaults(videoEncoding = videoEncoding, simulcast = false)
+
+        // Publish screen video through LiveKit's native MediaProjection integration.
         room.localParticipant.setScreenShareEnabled(true, permissionIntent)
         Log.i(TAG, "Screen sharing published successfully via LiveKit LocalParticipant.")
 
-        // Internal Audio Capture (Android 10+ / API 29+)
-        if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mediaProjection != null) {
-            try {
-                setupInternalAudioCapture(mediaProjection!!, room)
-            } catch (e: Exception) {
-                Log.w(TAG, "Internal audio capture unsupported or rejected by target game: ${e.message}")
+        // LiveKit's ScreenAudioCapturer mixes device playback into a published audio track.
+        // It requires RECORD_AUDIO permission and a microphone foreground-service type.
+        if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Publish a LiveKit audio track, but disable physical microphone recording so
+            // only the device/game playback captured by ScreenAudioCapturer is shared.
+            (room.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
+            room.localParticipant.setMicrophoneEnabled(true)
+
+            val screenTrack = room.localParticipant
+                .getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
+            val audioTrack = room.localParticipant
+                .getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+
+            if (screenTrack == null || audioTrack == null) {
+                throw IllegalStateException("LiveKit did not create the screen or audio track required for internal audio capture.")
             }
+
+            val capturer = ScreenAudioCapturer.createFromScreenShareTrack(screenTrack)
+                ?: throw IllegalStateException("Unable to initialize LiveKit screen audio capture.")
+            capturer.gain = 0.1f
+            audioTrack.setAudioBufferCallback(capturer)
+            screenAudioCapturer = capturer
+            Log.i(TAG, "Internal gameplay audio attached to the LiveKit audio track.")
         }
+
+        eventListener?.invoke(
+            "gaminghub:native_broadcast_started",
+            JSONObject().put("active", true).put("audioEnabled", captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        )
     }
 
-    /**
-     * Captures internal game audio via AudioPlaybackCaptureConfiguration (Android 10+)
-     */
-    private fun setupInternalAudioCapture(projection: MediaProjection, room: Room) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-
-        val config = AudioPlaybackCaptureConfiguration.Builder(projection)
-            .addMatchingUsage(AudioAttributes.USAGE_GAME)
-            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-            .build()
-
-        val audioFormat = AudioFormat.Builder()
-            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-            .setSampleRate(44100)
-            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-            .build()
-
-        val minBufferSize = AudioRecord.getMinBufferSize(
-            44100,
-            AudioFormat.CHANNEL_IN_STEREO,
-            AudioFormat.ENCODING_PCM_16BIT
+    private fun reportBroadcastFailure(message: String) {
+        eventListener?.invoke(
+            "gaminghub:native_broadcast_denied",
+            JSONObject().put("error", message)
         )
-
-        audioRecord = AudioRecord.Builder()
-            .setAudioPlaybackCaptureConfig(config)
-            .setAudioFormat(audioFormat)
-            .setBufferSizeInBytes(minBufferSize * 2)
-            .build()
-
-        audioRecord?.startRecording()
-        Log.i(TAG, "Internal game audio recording initialized successfully.")
     }
 
     private fun handleStop() {
-        try {
-            audioRecord?.stop()
-            audioRecord?.release()
-            audioRecord = null
+        serviceScope.launch {
+            var stopError: String? = null
 
-            internalAudioTrack?.stop()
-            internalAudioTrack = null
-
-            serviceScope.launch {
-                try {
-                    liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error disabling screen share: ${e.message}")
-                } finally {
-                    liveKitRoom?.disconnect()
-                    liveKitRoom = null
-                }
+            try {
+                val audioTrack = liveKitRoom?.localParticipant
+                    ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+                audioTrack?.setAudioBufferCallback(null)
+                screenAudioCapturer?.releaseAudioResources()
+                screenAudioCapturer = null
+                liveKitRoom?.localParticipant?.setMicrophoneEnabled(false)
+                (liveKitRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(true)
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release internal audio capture."
             }
 
-            mediaProjection?.stop()
+            try {
+                liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to disable screen sharing."
+                Log.w(TAG, "Error disabling screen share: ${e.message}")
+            }
+            try {
+                liveKitRoom?.disconnect()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to disconnect from LiveKit."
+            }
+            liveKitRoom = null
+
+            try {
+                mediaProjection?.stop()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release screen capture."
+            }
             mediaProjection = null
 
-            Log.i(TAG, "Broadcast terminated and all media resources cleanly released.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error cleaning up broadcast resources: ${e.message}", e)
-        } finally {
+            Log.i(TAG, "Broadcast stop sequence completed.")
+            val payload = JSONObject().put("success", stopError == null)
+            if (stopError != null) payload.put("error", stopError)
+            eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
     override fun onDestroy() {
+        try {
+            screenAudioCapturer?.releaseAudioResources()
+            screenAudioCapturer = null
+            mediaProjection?.stop()
+        } catch (_: Exception) {
+            // Best-effort release if Android destroys the service unexpectedly.
+        }
         serviceScope.cancel()
-        handleStop()
         super.onDestroy()
     }
 

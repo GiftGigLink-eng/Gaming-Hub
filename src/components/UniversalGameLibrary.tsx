@@ -17,32 +17,24 @@ import {
   Info,
   Flame,
 } from 'lucide-react';
-import { GameCategory, InstallationStatus, SupportedGame, GamingSession, MatchOpportunity } from '../types.js';
+import { GameCategory, InstallationStatus, SupportedGame } from '../types.js';
 import { androidBridge } from '../lib/androidBridge.js';
 import { authFetch } from '../lib/firebase.js';
 
 interface UniversalGameLibraryProps {
-  session?: GamingSession | null;
-  opportunities?: MatchOpportunity[];
-  walletBalance?: number;
   userId: string;
-  onOpenSessionModal?: (gameTitle: string) => void;
-  onPurchaseOpportunity: (gameId: string, gameTitle: string) => Promise<void>;
   onOpenAddCustomGame: () => void;
   onOpenAndroidGuide: () => void;
-  onGameLaunched?: (gameName: string) => void;
+  onGameLaunched?: (gameName: string, message?: string) => void;
+  refreshKey?: number;
 }
 
 export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
-  session: _session,
-  opportunities = [],
-  walletBalance: _walletBalance = 0,
   userId,
-  onOpenSessionModal,
-  onPurchaseOpportunity,
   onOpenAddCustomGame,
   onOpenAndroidGuide,
   onGameLaunched,
+  refreshKey = 0,
 }) => {
   const [games, setGames] = useState<SupportedGame[]>([]);
   const [recentlyPlayed, setRecentlyPlayed] = useState<SupportedGame[]>([]);
@@ -51,7 +43,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [featuredIndex, setFeaturedIndex] = useState(0);
 
-  const [purchasingGameId, setPurchasingGameId] = useState<string | null>(null);
   const [launchingGameId, setLaunchingGameId] = useState<string | null>(null);
   const [activeLaunchModal, setActiveLaunchModal] = useState<SupportedGame | null>(null);
   const [activeDetailsGame, setActiveDetailsGame] = useState<SupportedGame | null>(null);
@@ -83,6 +74,17 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           installationStatus: androidBridge.getInstallationStatus(g.packageId),
         }));
         setGames(hydrated);
+        // Keep the small recent-games list on this device to avoid extra Firestore reads/writes.
+        try {
+          const stored = window.localStorage.getItem(`gh_recent_games_${userId}`);
+          const recentIds: unknown = stored ? JSON.parse(stored) : [];
+          const ids = Array.isArray(recentIds)
+            ? recentIds.filter((id): id is string => typeof id === 'string').slice(0, 5)
+            : [];
+          setRecentlyPlayed(ids.map((id) => hydrated.find((game: SupportedGame) => game.id === id)).filter(Boolean) as SupportedGame[]);
+        } catch {
+          setRecentlyPlayed([]);
+        }
       }
     } catch (err) {
       console.error('Failed to load games catalog:', err);
@@ -91,24 +93,12 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
     }
   };
 
-  // Fetch recently played (requires auth)
-  const fetchRecent = async () => {
-    try {
-      const res = await authFetch('/api/games/recent');
-      if (res.status === 401) return;
-      const data = await res.json();
-      if (data.success && data.games) {
-        setRecentlyPlayed(data.games);
-      }
-    } catch (err) {
-      console.error('Failed to load recently played games:', err);
-    }
-  };
-
   useEffect(() => {
+    // Clear account-scoped custom and recent games before loading the next account's catalog.
+    setGames([]);
+    setRecentlyPlayed([]);
     fetchGames();
-    fetchRecent();
-  }, [userId]);
+  }, [userId, refreshKey]);
 
   // Filtered games
   const filteredGames = useMemo(() => {
@@ -150,93 +140,52 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   const currentFeatured = featuredGames[featuredIndex] || games[0];
 
-  // Find opportunity state for a game
-  const getGameOpportunityState = (game: SupportedGame) => {
-    const oppAvailable = opportunities.find(
-      (o) => (o.gameId === game.id || o.gameTitle?.toLowerCase() === game.name.toLowerCase()) && o.status === 'available'
-    );
-    if (oppAvailable) return { status: 'available' as const, opp: oppAvailable };
-
-    const oppLaunched = opportunities.find(
-      (o) => (o.gameId === game.id || o.gameTitle?.toLowerCase() === game.name.toLowerCase()) && o.status === 'launched'
-    );
-    if (oppLaunched) return { status: 'launched' as const, opp: oppLaunched };
-
-    return null;
-  };
-
-  // Handle Match Opportunity Purchase (₦100) — strictly enforced for installed games only
-  const handlePurchase = async (game: SupportedGame) => {
-    setLaunchError(null);
-    if (game.installationStatus !== 'installed') {
-      setLaunchError(`"${game.name}" is not installed on your device. Please install it before purchasing a ₦100 match opportunity.`);
-      return;
-    }
-
-    setPurchasingGameId(game.id);
-    try {
-      if (onPurchaseOpportunity) {
-        await onPurchaseOpportunity(game.id, game.name);
-      } else if (onOpenSessionModal) {
-        onOpenSessionModal(game.name);
-      }
-    } catch (err: any) {
-      setLaunchError(err.message || 'Failed to purchase match opportunity');
-    } finally {
-      setPurchasingGameId(null);
-    }
-  };
-
-  // Handle Game Launch (Uses available match opportunity on server)
+  // Authorize the catalog game, then dispatch through the Android bridge.
   const handleLaunchGame = async (game: SupportedGame) => {
     setLaunchError(null);
     if (game.installationStatus !== 'installed') {
-      setLaunchError(`"${game.name}" must be installed on your device to launch.`);
+      setLaunchError('"' + game.name + '" must be installed on your device to launch.');
       return;
     }
-
-    const oppState = getGameOpportunityState(game);
-
-    if (!oppState) {
-      await handlePurchase(game);
-      return;
-    }
-
     setLaunchingGameId(game.id);
     try {
-      // 1. Authorize on server using match opportunity (protected by Bearer token)
       const res = await authFetch('/api/games/launch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          gameId: game.id,
-        }),
+        body: JSON.stringify({ gameId: game.id }),
       });
-
       if (res.status === 401) {
-        setLaunchError('Authentication required. Please sign in to launch games.');
+        setLaunchError('Sign in to authorize game launch.');
         return;
       }
-
       const data = await res.json();
-      if (!data.authorized) {
+      if (!res.ok || !data.authorized) {
         setLaunchError(data.error || 'Launch authorization denied');
         return;
       }
-
-      // 2. Dispatch launch via AndroidBridge client
       const launchResult = androidBridge.launchGame(game);
+      if (!launchResult.success) {
+        setLaunchError(launchResult.message || 'Unable to launch this game on the current device.');
+        return;
+      }
       setLaunchMessage(launchResult.message);
       setActiveLaunchModal(game);
-      fetchRecent();
-      if (onGameLaunched) onGameLaunched(game.name);
+      setRecentlyPlayed((previous) => {
+        const next = [game, ...previous.filter((item) => item.id !== game.id)].slice(0, 5);
+        try {
+          window.localStorage.setItem(`gh_recent_games_${userId}`, JSON.stringify(next.map((item) => item.id)));
+        } catch {
+          // Recent-game history is optional when device storage is unavailable.
+        }
+        return next;
+      });
+      if (onGameLaunched) onGameLaunched(game.name, launchResult.message);
     } catch (err: any) {
-      setLaunchError(`Launch error: ${err.message}`);
+      setLaunchError('Launch error: ' + err.message);
     } finally {
       setLaunchingGameId(null);
     }
   };
-
   // Toggle user's manual device installation status
   const handleToggleStatus = (game: SupportedGame) => {
     const nextStatus: Record<InstallationStatus, InstallationStatus> = {
@@ -262,11 +211,9 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
   // Render a single game card
   const renderGameCard = (game: SupportedGame, isMyGamesSection: boolean) => {
-    const oppState = getGameOpportunityState(game);
     const isInstalled = game.installationStatus === 'installed';
     const isNotInstalled = game.installationStatus === 'not_installed';
     const isUnverified = game.installationStatus === 'unknown' || game.installationStatus === 'unsupported';
-    const isPurchasing = purchasingGameId === game.id;
     const isLaunching = launchingGameId === game.id;
 
     return (
@@ -382,7 +329,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
               <span className="text-zinc-300 font-medium">{game.category}</span>
               <span>·</span>
               {isInstalled ? (
-                <span className="font-mono text-emerald-400 font-bold">₦100 / Match</span>
+                <span className="font-mono text-emerald-400 font-bold">Free to play</span>
               ) : isNotInstalled ? (
                 <span className="text-rose-400 font-medium">Install Required</span>
               ) : (
@@ -394,57 +341,26 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           {/* Action Button Section */}
           <div>
             {isInstalled ? (
-              /* INSTALLED GAMES: Allow purchasing ₦100 match or launching */
-              oppState?.status === 'available' ? (
-                <button
-                  type="button"
-                  onClick={() => handleLaunchGame(game)}
-                  disabled={isLaunching}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer"
-                >
-                  {isLaunching ? (
-                    <>
-                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                      <span>Launching...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-4 h-4 fill-zinc-950" />
-                      <span>Launch Match</span>
-                    </>
-                  )}
-                </button>
-              ) : oppState?.status === 'launched' ? (
-                <button
-                  type="button"
-                  onClick={() => handleLaunchGame(game)}
-                  disabled={isLaunching}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-[#131929] border border-cyan-500/50 hover:bg-cyan-950/40 text-cyan-300 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all active:scale-98 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-cyan-300" />
-                  <span>Resume Match</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handlePurchase(game)}
-                  disabled={isPurchasing}
-                  className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer disabled:opacity-50"
-                >
-                  {isPurchasing ? (
-                    <>
-                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                      <span>Securing Match...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Get Match · ₦100</span>
-                    </>
-                  )}
-                </button>
-              )
+              <button
+                type="button"
+                onClick={() => handleLaunchGame(game)}
+                disabled={isLaunching}
+                className="w-full min-h-[44px] py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-all shadow-md shadow-emerald-500/20 active:scale-98 cursor-pointer disabled:opacity-60"
+              >
+                {isLaunching ? (
+                  <>
+                    <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
+                    <span>Launching...</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-4 h-4 fill-zinc-950" />
+                    <span>Play Free</span>
+                  </>
+                )}
+              </button>
             ) : isNotInstalled ? (
-              /* UNINSTALLED GAMES: Redirection to Play Store only, match purchase strictly forbidden */
+              /* Uninstalled games link to the Play Store. */
               <div className="space-y-1.5">
                 {game.playStoreUrl ? (
                   <a
@@ -462,7 +378,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                   </div>
                 )}
                 <div className="text-[10px] text-center text-zinc-500 font-medium">
-                  Install game to unlock ₦100 match entry
+                  Install the game to play for free
                 </div>
               </div>
             ) : (
@@ -574,80 +490,35 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
 
               {/* Action Bar */}
               <div className="flex flex-wrap items-center gap-3">
-                {(() => {
-                  const featOppState = getGameOpportunityState(currentFeatured);
-                  const isLaunching = launchingGameId === currentFeatured.id;
-                  const isPurchasing = purchasingGameId === currentFeatured.id;
-                  const isFeatInstalled = currentFeatured.installationStatus === 'installed';
-
-                  if (!isFeatInstalled) {
-                    return currentFeatured.playStoreUrl ? (
-                      <a
-                        href={currentFeatured.playStoreUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all border border-white/10"
-                      >
-                        <ExternalLink className="w-4 h-4 text-emerald-400" />
-                        <span>Install on Google Play</span>
-                      </a>
+                {currentFeatured.installationStatus === 'installed' ? (
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchGame(currentFeatured)}
+                    disabled={launchingGameId === currentFeatured.id}
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-60"
+                  >
+                    {launchingGameId === currentFeatured.id ? (
+                      <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
                     ) : (
-                      <span className="text-xs text-zinc-400 font-semibold px-4 py-2 rounded-xl bg-zinc-900 border border-white/5">
-                        Install required to play
-                      </span>
-                    );
-                  }
-
-                  if (featOppState?.status === 'available') {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchGame(currentFeatured)}
-                        disabled={isLaunching}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer"
-                      >
-                        {isLaunching ? (
-                          <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                        ) : (
-                          <Play className="w-4 h-4 fill-zinc-950" />
-                        )}
-                        <span>Launch Match</span>
-                      </button>
-                    );
-                  } else if (featOppState?.status === 'launched') {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handleLaunchGame(currentFeatured)}
-                        disabled={isLaunching}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#0E121E] border border-emerald-500/50 hover:bg-emerald-950/40 text-emerald-300 font-black text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
-                      >
-                        <Play className="w-4 h-4 fill-emerald-300" />
-                        <span>Resume Match</span>
-                      </button>
-                    );
-                  } else {
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => handlePurchase(currentFeatured)}
-                        disabled={isPurchasing}
-                        className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-zinc-950 font-black text-xs sm:text-sm flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/20 active:scale-95 cursor-pointer disabled:opacity-50"
-                      >
-                        {isPurchasing ? (
-                          <>
-                            <RotateCw className="w-4 h-4 animate-spin text-zinc-950" />
-                            <span>Securing Match...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Get Match · ₦100</span>
-                          </>
-                        )}
-                      </button>
-                    );
-                  }
-                })()}
+                      <Play className="w-4 h-4 fill-zinc-950" />
+                    )}
+                    <span>Play Free</span>
+                  </button>
+                ) : currentFeatured.playStoreUrl ? (
+                  <a
+                    href={currentFeatured.playStoreUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-h-[44px] px-6 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all border border-white/10"
+                  >
+                    <ExternalLink className="w-4 h-4 text-emerald-400" />
+                    <span>Install on Google Play</span>
+                  </a>
+                ) : (
+                  <span className="text-xs text-zinc-400 font-semibold px-4 py-2 rounded-xl bg-zinc-900 border border-white/5">
+                    Install required to play
+                  </span>
+                )}
 
                 {/* Secondary details trigger */}
                 <button
@@ -694,7 +565,6 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
           </div>
           <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-none">
             {recentlyPlayed.map((rg) => {
-              const oppState = getGameOpportunityState(rg);
               return (
                 <div
                   key={`recent_${rg.id}`}
@@ -722,11 +592,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                   </div>
                   <div className="font-extrabold text-white text-xs truncate">{rg.name}</div>
                   <div className="text-[10px] text-zinc-400 font-medium truncate mt-0.5">
-                    {oppState?.status === 'available'
-                      ? 'Ready to Launch'
-                      : oppState?.status === 'launched'
-                      ? 'In Match'
-                      : '₦100 / Match'}
+                    Free to play
                   </div>
                 </div>
               );
@@ -740,10 +606,10 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
         <div className="flex items-center justify-between gap-3 px-0">
           <div>
             <h2 className="text-lg font-black text-white tracking-tight">
-              Game Library & Match Opportunities
+              Game Library
             </h2>
             <p className="text-xs text-zinc-400 mt-0.5">
-              Fixed ₦100 per match opportunity · Installed games ready to play
+              Free-to-play games · Install and launch supported titles
             </p>
           </div>
 
@@ -825,7 +691,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">
-                Installed on device · Ready for ₦100 match opportunity entry
+                Installed on device · Ready to play for free
               </p>
             </div>
           </div>
@@ -869,7 +735,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-zinc-400">
-                Install from Google Play before entering ₦100 matches
+                Install from Google Play before entering free matches
               </p>
             </div>
           </div>
@@ -906,7 +772,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
             </div>
 
             <p className="text-xs text-zinc-300 leading-relaxed">
-              {activeDetailsGame.description || 'Supported title on the Stage 3 Match Opportunity Engine.'}
+              {activeDetailsGame.description || 'Supported title in the Gaming Hub free-to-play library.'}
             </p>
 
             {/* Installation Verification Status */}
@@ -929,7 +795,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 </button>
               </div>
               <p className="text-[10px] text-zinc-400 leading-relaxed">
-                Matches launch via standard Android app links. If the title is not on your phone yet, install it from the Google Play Store below.
+                Games launch via standard Android app links. If the title is not on your phone yet, install it from the Google Play Store below.
               </p>
             </div>
 
@@ -967,7 +833,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
             <div>
               <h3 className="text-lg font-black text-white">Launching {activeLaunchModal.name}</h3>
               <p className="text-xs text-zinc-300 mt-1">
-                Your match pass is active. Opening game...
+                Free play authorized. Opening game...
               </p>
             </div>
 

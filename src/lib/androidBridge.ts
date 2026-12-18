@@ -144,9 +144,9 @@ export class AndroidBridgeClient {
         } else {
           // Desktop / Non-Android Preview mode: Open Google Play or app page
           return {
-            success: true,
-            method: 'Simulated Intent / Play Store Link',
-            message: `Desktop preview: In a real Android device, this dispatches package intent '${game.packageId}'.`,
+            success: false,
+            method: 'Unsupported Desktop Runtime',
+            message: 'Game launching is available on Android devices. Open Gaming Hub on your Android phone to launch this game.',
           };
         }
       }

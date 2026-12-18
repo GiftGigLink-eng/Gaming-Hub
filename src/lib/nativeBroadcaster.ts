@@ -134,32 +134,40 @@ class NativeBroadcasterService {
               if (handled) return;
               handled = true;
               cleanup();
-              this.updateState({
-                isBroadcasting: true,
-                roomId: options.roomId,
-                quality: options.quality,
-                bitrateKbps: targetBitrate,
-                internalAudioActive: options.captureInternalAudio,
-                screenPermissionGranted: true,
-                error: null,
-              });
-              resolve({ success: true, message: 'Android gameplay broadcast initiated', state: this.currentState });
-            }, 3000);
+              const timeoutError = 'Timed out waiting for Android screen-capture permission confirmation. No broadcast was marked active.';
+              try {
+                window.GamingHubAndroidBridge?.stopBroadcast?.();
+              } catch {
+                // Best-effort cleanup if native startup completed without returning its event.
+              }
+              this.updateState({ isBroadcasting: false, roomId: null, error: timeoutError });
+              resolve({ success: false, error: timeoutError, state: this.currentState });
+            }, 60000);
 
-            const onStarted = () => {
+            const onStarted = (event: Event) => {
               if (handled) return;
               handled = true;
               cleanup();
+              const detail = (event as CustomEvent).detail || {};
+              const audioEnabled = typeof detail.audioEnabled === 'boolean'
+                ? detail.audioEnabled
+                : options.captureInternalAudio;
               this.updateState({
                 isBroadcasting: true,
                 roomId: options.roomId,
                 quality: options.quality,
                 bitrateKbps: targetBitrate,
-                internalAudioActive: options.captureInternalAudio,
+                internalAudioActive: audioEnabled,
                 screenPermissionGranted: true,
                 error: null,
               });
-              resolve({ success: true, message: 'Android gameplay broadcast active', state: this.currentState });
+              resolve({
+                success: true,
+                message: audioEnabled
+                  ? 'Android gameplay broadcast active with internal audio.'
+                  : 'Android gameplay broadcast active in video-only mode; internal audio permission or support is unavailable.',
+                state: this.currentState,
+              });
             };
 
             const onDenied = (e: any) => {
@@ -167,8 +175,8 @@ class NativeBroadcasterService {
               handled = true;
               cleanup();
               const errMsg = e?.detail?.error || 'MediaProjection permission was denied by user';
-              this.updateState({ error: errMsg });
-              resolve({ success: false, error: errMsg });
+              this.updateState({ isBroadcasting: false, roomId: null, error: errMsg });
+              resolve({ success: false, error: errMsg, state: this.currentState });
             };
 
             const cleanup = () => {
@@ -207,18 +215,42 @@ class NativeBroadcasterService {
    */
   public async stopNativeBroadcast(): Promise<NativeBroadcastResult> {
     if (this.isNativeAndroid() && window.GamingHubAndroidBridge?.stopBroadcast) {
-      try {
-        const rawResult = window.GamingHubAndroidBridge.stopBroadcast();
-        const result = JSON.parse(rawResult);
-        this.updateState({
-          isBroadcasting: false,
-          roomId: null,
-          error: null,
-        });
-        return { success: true, message: 'Broadcast stopped and resources released', state: this.currentState };
-      } catch (err: any) {
-        return { success: false, error: err.message };
-      }
+      return new Promise<NativeBroadcastResult>((resolve) => {
+        let handled = false;
+        const finish = (result: NativeBroadcastResult) => {
+          if (handled) return;
+          handled = true;
+          clearTimeout(timer);
+          window.removeEventListener('gaminghub:native_broadcast_stopped', onStopped);
+          if (result.success) {
+            this.updateState({ isBroadcasting: false, roomId: null, error: null });
+            resolve({ ...result, state: this.currentState });
+          } else {
+            this.updateState({ error: result.error || 'Android broadcast shutdown was not confirmed.' });
+            resolve({ ...result, state: this.currentState });
+          }
+        };
+        const onStopped = (event: Event) => {
+          const detail = (event as CustomEvent).detail || {};
+          finish(detail.success === false
+            ? { success: false, error: detail.error || 'Android could not fully release broadcast resources.' }
+            : { success: true, message: 'Broadcast stopped and resources released' });
+        };
+        const timer = setTimeout(() => {
+          finish({ success: false, error: 'Timed out waiting for Android to confirm broadcast shutdown.' });
+        }, 10000);
+
+        window.addEventListener('gaminghub:native_broadcast_stopped', onStopped);
+        try {
+          const rawResult = window.GamingHubAndroidBridge!.stopBroadcast();
+          const result = JSON.parse(rawResult);
+          if (!result.success) {
+            finish({ success: false, error: result.error || 'Android rejected the broadcast stop request.' });
+          }
+        } catch (err: any) {
+          finish({ success: false, error: err.message || 'Unable to request Android broadcast shutdown.' });
+        }
+      });
     }
 
     this.updateState({

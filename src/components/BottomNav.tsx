@@ -1,37 +1,27 @@
 import React from 'react';
-import { Gamepad2, Swords, Wallet as WalletIcon, User } from 'lucide-react';
+import { Gamepad2, Swords, User } from 'lucide-react';
 
-export type TabType = 'hub' | 'wallet' | 'sessions' | 'profile';
+export type TabType = 'hub' | 'rooms' | 'profile';
 
 interface BottomNavProps {
   activeTab: TabType;
   onChangeTab: (tab: TabType) => void;
-  hasActiveSession: boolean;
 }
 
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeTab,
   onChangeTab,
-  hasActiveSession,
 }) => {
   const tabs = [
     {
       id: 'hub' as TabType,
       label: 'Hub',
       icon: Gamepad2,
-      badge: false,
     },
     {
-      id: 'sessions' as TabType,
-      label: 'Matches',
+      id: 'rooms' as TabType,
+      label: 'Rooms',
       icon: Swords,
-      badge: hasActiveSession,
-    },
-    {
-      id: 'wallet' as TabType,
-      label: 'Wallet',
-      icon: WalletIcon,
-      badge: false,
     },
     {
       id: 'profile' as TabType,
@@ -47,7 +37,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
       style={{ paddingBottom: 'max(0.4rem, env(safe-area-inset-bottom, 8px))' }}
       aria-label="Main Player Navigation"
     >
-      <div className="w-full max-w-none md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-4 px-4 py-1">
+      <div className="w-full max-w-none md:max-w-3xl lg:max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-3 px-4 py-1">
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -69,12 +59,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
                     isActive ? 'scale-110 stroke-[2.25] text-emerald-400' : 'stroke-[1.75]'
                   }`}
                 />
-                {tab.badge && (
-                  <span
-                    className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#07090E]"
-                    title="Active match ready"
-                  />
-                )}
               </div>
               <span
                 className={`text-[10px] mt-1 tracking-tight ${
