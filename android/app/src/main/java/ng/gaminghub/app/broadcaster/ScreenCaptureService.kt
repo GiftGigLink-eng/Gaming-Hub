@@ -21,7 +21,7 @@ import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.ScreenSharePresets
 import io.livekit.android.room.track.VideoCaptureParameter
 import io.livekit.android.room.track.VideoEncoding
-import io.livekit.android.room.track.VideoTrackPublishDefaults
+import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import io.livekit.android.room.Room
 import kotlinx.coroutines.CoroutineScope
