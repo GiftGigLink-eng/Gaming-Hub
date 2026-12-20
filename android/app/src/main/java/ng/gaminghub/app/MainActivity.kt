@@ -95,6 +95,34 @@ class MainActivity : AppCompatActivity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest
+                ): Boolean {
+                    val target = request.url
+                    val configured = BuildConfig.WEB_APP_URL.trim()
+                    val trusted = runCatching { android.net.Uri.parse(configured) }.getOrNull()
+                    val sameTrustedOrigin =
+                        target.scheme.equals("https", ignoreCase = true) &&
+                        trusted?.scheme.equals("https", ignoreCase = true) &&
+                        target.host.equals(trusted?.host, ignoreCase = true) &&
+                        target.port == (trusted?.port ?: -1)
+
+                    if (sameTrustedOrigin) return false
+
+                    // Native JavaScript bridges must never follow the WebView to an
+                    // untrusted origin. Open ordinary external HTTPS links outside
+                    // the bridge-enabled WebView; block other schemes.
+                    if (request.isForMainFrame && target.scheme.equals("https", ignoreCase = true)) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, target))
+                        }.onFailure { error ->
+                            Log.w(TAG, "Unable to open external HTTPS link", error)
+                        }
+                    }
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     Log.d(TAG, "[WebView] onPageFinished: $url")
