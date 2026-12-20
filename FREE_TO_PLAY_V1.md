@@ -51,7 +51,7 @@ Still to verify before V1 sign-off:
 
 ## Android build configuration
 
-The Android WebView host is supplied at build time through the Gradle property or environment variable `GAMING_HUB_WEB_URL`. It must be a valid HTTPS URL. No deployment host is hardcoded into the Android source. If the value is missing, the app displays a configuration message rather than silently loading an obsolete host. The APK workflow accepts a manual `web_app_url` input or the repository variable `GAMING_HUB_WEB_URL`; without either, it intentionally builds an unconfigured shell.
+The Android WebView host is supplied at build time through the Gradle property or environment variable `GAMING_HUB_WEB_URL`. It must be a valid HTTPS URL. No deployment host is hardcoded into the Android source. If the value is missing, the app displays a configuration message rather than silently loading an obsolete host. The APK workflow accepts a manual `web_app_url` input or the repository variable `GAMING_HUB_WEB_URL`; without either, it intentionally builds an unconfigured shell. The bridge-enabled WebView now permits top-level navigation only to that configured HTTPS origin; external HTTPS links are opened outside the WebView, other schemes are blocked, and the page policy disallows embedded frames and plugin objects.
 
 Native gameplay broadcast uses LiveKit Android SDK 2.11.0. Screen video is published through MediaProjection; optional device/game playback audio uses LiveKit's `ScreenAudioCapturer`, with an explicit runtime `RECORD_AUDIO` permission request and a video-only fallback when permission is declined. Physical microphone capture is disabled for this gameplay-audio path. The foreground service declares MediaProjection and microphone types for Android 14+ audio capture.
 
