@@ -7,8 +7,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -61,7 +59,6 @@ class ScreenCaptureService : Service() {
     }
 
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
-    private var mediaProjection: MediaProjection? = null
     private var liveKitRoom: Room? = null
     private var screenAudioCapturer: ScreenAudioCapturer? = null
 
@@ -120,16 +117,10 @@ class ScreenCaptureService : Service() {
             return
         }
 
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        mediaProjection = projectionManager.getMediaProjection(resultCode, resultData)
-
-        if (mediaProjection == null) {
-            Log.e(TAG, "Failed to acquire MediaProjection token")
-            reportBroadcastFailure("Android could not initialize screen capture.")
-            stopSelf()
-            return
-        }
-
+        // Do not call MediaProjectionManager.getMediaProjection() here.
+        // LiveKit's createScreencastTrack consumes this consent result and creates
+        // the MediaProjection itself. Reusing the same resultData for a second
+        // getMediaProjection() call is rejected on Android 14+.
         // Initialize LiveKit room & publishing
         serviceScope.launch {
             try {
@@ -254,13 +245,6 @@ class ScreenCaptureService : Service() {
             }
             liveKitRoom = null
 
-            try {
-                mediaProjection?.stop()
-            } catch (e: Exception) {
-                stopError = stopError ?: e.message ?: "Unable to release screen capture."
-            }
-            mediaProjection = null
-
             Log.i(TAG, "Broadcast stop sequence completed.")
             val payload = JSONObject().put("success", stopError == null)
             if (stopError != null) payload.put("error", stopError)
@@ -274,7 +258,8 @@ class ScreenCaptureService : Service() {
         try {
             screenAudioCapturer?.releaseAudioResources()
             screenAudioCapturer = null
-            mediaProjection?.stop()
+            // LiveKit owns the MediaProjection created from the one-time consent result.
+            // The system also terminates it when this service/process is destroyed.
         } catch (_: Exception) {
             // Best-effort release if Android destroys the service unexpectedly.
         }
