@@ -26,12 +26,27 @@ Gaming Hub V1 is free-to-play. Players do not need a wallet, deposit, paid match
 - Existing security controls for authentication, CORS, proxy trust, and server-side authorization.
 - No Firebase production data is migrated or deleted by this code change.
 
-## Remaining verification before V1 sign-off
+## Verification status — 2026-12-20
 
-- Run the full CI suite against the final branch head, including TypeScript validation, frontend build, authentication tests, and Firestore emulator tests.
-- Regression tests cover free game-launch authorization, rejection of unknown games, wallet-free account registration/profile responses, and HTTP 410 responses from retired monetization endpoints.
-- Legacy financial repository methods and historical types are retained for compatibility with old records and migration/test code; no active V1 player route calls them. The retired HTTP endpoints fail closed with HTTP 410.
-- Complete the outstanding dependency vulnerability remediation and Docker build verification.
+The compatible dependency-remediation workflow completed successfully on this branch. It ran the following checks successfully:
+
+- Dependency remediation with npm's non-forcing audit fix; the package manifest was unchanged.
+- Dependency audit gate: no high or critical advisories.
+- Authentication and migration test suites.
+- Free-to-play regression tests.
+- Dual-auth, Firestore emulator, and core integration suites, including all 8 Firestore emulator scenarios and all 34 core Gaming Hub tests.
+- Production authentication persistence, CORS, and proxy-trust security tests.
+- TypeScript validation and production frontend build.
+- Production Docker image build.
+
+The resulting lockfile was committed to this branch, and the temporary remediation workflow was removed. The audit still reports 4 moderate transitive dependency findings involving glob and minimatch; these were not force-upgraded. They remain tracked for a compatible upstream fix. The frontend build also reports a large JavaScript chunk warning (about 1.51 MB minified); this is a performance follow-up, not a failed build.
+
+Legacy financial repository methods and historical types are retained for compatibility with old records and migration/test code; no active V1 player route calls them. The retired HTTP endpoints fail closed with HTTP 410.
+
+Still to verify before V1 sign-off:
+
+- Build and inspect the Android debug APK on the current branch, then test the native broadcast flow on supported physical Android devices.
+- Complete a focused manual end-to-end review of sign-in, game launch, room creation/joining, invitations, chat, and live broadcasting.
 - Verify deployment configuration and production behavior only after explicit deployment approval.
 
 ## Android build configuration
