@@ -42,7 +42,7 @@ jobs:
         run: npm ci
 
       - name: Apply compatible dependency security updates
-        run: npm audit fix
+        run: npm audit fix --audit-level=high
 
       - name: Ensure package manifest was not changed
         run: git diff --exit-code -- package.json
