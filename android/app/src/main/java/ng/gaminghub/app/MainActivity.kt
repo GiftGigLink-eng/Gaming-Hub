@@ -140,8 +140,15 @@ class MainActivity : AppCompatActivity() {
             dispatchObserverEvent(event, payload)
         }
         ScreenCaptureService.eventListener = { event, payload ->
-            if (event == "gaminghub:native_broadcast_denied" || event == "gaminghub:native_broadcast_stopped") {
-                GamingHubBridge.pendingBroadcastOptions = null
+            when (event) {
+                "gaminghub:native_broadcast_started" -> {
+                    GamingHubBridge.isBroadcasting = true
+                }
+                "gaminghub:native_broadcast_denied",
+                "gaminghub:native_broadcast_stopped" -> {
+                    GamingHubBridge.isBroadcasting = false
+                    GamingHubBridge.pendingBroadcastOptions = null
+                }
             }
             dispatchObserverEvent(event, payload)
         }
