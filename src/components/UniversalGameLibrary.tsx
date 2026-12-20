@@ -485,7 +485,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
               </h2>
 
               <p className="text-xs sm:text-sm text-zinc-300 line-clamp-1 max-w-lg mt-1 mb-4 drop-shadow">
-                {currentFeatured.description || 'Compete in high-stakes mobile esports matches.'}
+                {currentFeatured.description || 'Discover supported mobile games and play with friends.'}
               </p>
 
               {/* Action Bar */}
@@ -842,7 +842,7 @@ export const UniversalGameLibrary: React.FC<UniversalGameLibraryProps> = ({
                 Launch Status
               </div>
               <div className="text-emerald-400 text-xs font-bold">
-                {activeLaunchModal.name} · Match In Progress
+                {activeLaunchModal.name} · Game Launch Requested
               </div>
               <div className="text-[10px] text-zinc-400 pt-1 leading-relaxed">{launchMessage}</div>
             </div>
