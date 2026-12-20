@@ -255,15 +255,39 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
-        try {
-            screenAudioCapturer?.releaseAudioResources()
-            screenAudioCapturer = null
-            // LiveKit owns the MediaProjection created from the one-time consent result.
-            // The system also terminates it when this service/process is destroyed.
-        } catch (_: Exception) {
-            // Best-effort release if Android destroys the service unexpectedly.
+        val roomToDisconnect = liveKitRoom
+        val capturerToRelease = screenAudioCapturer
+        liveKitRoom = null
+        screenAudioCapturer = null
+
+        if (roomToDisconnect != null || capturerToRelease != null) {
+            // onDestroy is not a suspend function. Run best-effort LiveKit teardown
+            // in the existing service scope before cancelling it, rather than
+            // abandoning a connected room when Android destroys the service.
+            serviceScope.launch {
+                var cleanupError: String? = null
+                try {
+                    val audioTrack = roomToDisconnect?.localParticipant
+                        ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+                    audioTrack?.setAudioBufferCallback(null)
+                    capturerToRelease?.releaseAudioResources()
+                    roomToDisconnect?.localParticipant?.setMicrophoneEnabled(false)
+                    roomToDisconnect?.localParticipant?.setScreenShareEnabled(false)
+                    roomToDisconnect?.disconnect()
+                } catch (e: Exception) {
+                    cleanupError = e.message ?: "Unexpected service shutdown interrupted broadcast cleanup."
+                    Log.w(TAG, "Unexpected shutdown cleanup failed: $cleanupError", e)
+                } finally {
+                    val payload = JSONObject()
+                        .put("success", false)
+                        .put("error", cleanupError ?: "Broadcast service ended unexpectedly; LiveKit cleanup was attempted.")
+                    eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
+                    serviceScope.cancel()
+                }
+            }
+        } else {
+            serviceScope.cancel()
         }
-        serviceScope.cancel()
         super.onDestroy()
     }
 
