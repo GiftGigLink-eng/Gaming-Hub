@@ -24,6 +24,9 @@ class GamingHubBridge(private val activity: Activity) {
         const val REQUEST_MEDIA_OBSERVER = 1002
         const val REQUEST_RECORD_AUDIO = 1003
 
+        @Volatile
+        var isBroadcasting: Boolean = false
+
         var pendingBroadcastOptions: JSONObject? = null
         var pendingObserverOptions: JSONObject? = null
     }
@@ -47,6 +50,7 @@ class GamingHubBridge(private val activity: Activity) {
             }
 
             val options = JSONObject(optionsJson)
+            isBroadcasting = false
             pendingBroadcastOptions = options
 
             // Runtime RECORD_AUDIO permission must be granted before LiveKit can publish
@@ -72,6 +76,7 @@ class GamingHubBridge(private val activity: Activity) {
                 action = ScreenCaptureService.ACTION_STOP
             }
             activity.startService(stopIntent)
+            isBroadcasting = false
             pendingBroadcastOptions = null
             result.put("success", true)
             result.put("message", "Broadcast stopped")
@@ -85,7 +90,7 @@ class GamingHubBridge(private val activity: Activity) {
     @JavascriptInterface
     fun getBroadcastStatus(): String {
         val status = JSONObject()
-        status.put("isBroadcasting", pendingBroadcastOptions != null)
+        status.put("isBroadcasting", isBroadcasting)
         status.put("quality", pendingBroadcastOptions?.optString("quality", "auto") ?: "auto")
         return status.toString()
     }
