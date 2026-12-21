@@ -219,75 +219,138 @@ class ScreenCaptureService : Service() {
     private fun handleStop() {
         serviceScope.launch {
             var stopError: String? = null
+            val room = liveKitRoom
 
+            // Isolate cleanup operations so one failure cannot skip later cleanup.
             try {
-                val audioTrack = liveKitRoom?.localParticipant
+                val audioTrack = room?.localParticipant
                     ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
                 audioTrack?.setAudioBufferCallback(null)
-                screenAudioCapturer?.releaseAudioResources()
-                screenAudioCapturer = null
-                liveKitRoom?.localParticipant?.setMicrophoneEnabled(false)
-                (liveKitRoom?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(true)
             } catch (e: Exception) {
-                stopError = stopError ?: e.message ?: "Unable to release internal audio capture."
+                stopError = stopError ?: e.message ?: "Unable to detach screen audio callback."
+                Log.w(TAG, "Error detaching screen audio callback: ${e.message}", e)
             }
 
             try {
-                liveKitRoom?.localParticipant?.setScreenShareEnabled(false)
+                screenAudioCapturer?.releaseAudioResources()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release internal audio capture."
+                Log.w(TAG, "Error releasing screen audio capturer: ${e.message}", e)
+            } finally {
+                screenAudioCapturer = null
+            }
+
+            try {
+                room?.localParticipant?.setMicrophoneEnabled(false)
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to disable microphone track."
+                Log.w(TAG, "Error disabling microphone track: ${e.message}", e)
+            }
+
+            try {
+                (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)
+                    ?.setAudioRecordEnabled(true)
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to restore microphone audio device."
+                Log.w(TAG, "Error restoring microphone audio device: ${e.message}", e)
+            }
+
+            try {
+                room?.localParticipant?.setScreenShareEnabled(false)
             } catch (e: Exception) {
                 stopError = stopError ?: e.message ?: "Unable to disable screen sharing."
-                Log.w(TAG, "Error disabling screen share: ${e.message}")
+                Log.w(TAG, "Error disabling screen share: ${e.message}", e)
             }
+
             try {
-                liveKitRoom?.disconnect()
+                room?.disconnect()
             } catch (e: Exception) {
                 stopError = stopError ?: e.message ?: "Unable to disconnect from LiveKit."
+                Log.w(TAG, "Error disconnecting LiveKit room: ${e.message}", e)
             }
+
+            try {
+                room?.release()
+            } catch (e: Exception) {
+                stopError = stopError ?: e.message ?: "Unable to release LiveKit room."
+                Log.w(TAG, "Error releasing LiveKit room: ${e.message}", e)
+            }
+
             liveKitRoom = null
+            GamingHubBridge.isBroadcasting = false
+            GamingHubBridge.pendingBroadcastOptions = null
 
             Log.i(TAG, "Broadcast stop sequence completed.")
             val payload = JSONObject().put("success", stopError == null)
-            if (stopError != null) payload.put("error", stopError)
-            eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
+            if (stopError != null) {
+                payload.put("error", stopError)
+            }
+
+            try {
+                eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to report broadcast stop result: ${e.message}", e)
+            }
+
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
     override fun onDestroy() {
-        val roomToDisconnect = liveKitRoom
-        val capturerToRelease = screenAudioCapturer
-        liveKitRoom = null
+        val cleanupErrors = mutableListOf<String>()
+        val room = liveKitRoom
+
+        fun cleanup(step: String, action: () -> Unit) {
+            try {
+                action()
+            } catch (e: Exception) {
+                val message = e.message ?: e.javaClass.simpleName
+                cleanupErrors += "$step: $message"
+                Log.e(TAG, "Failed to $step: $message", e)
+            }
+        }
+
+        cleanup("detach screen audio callback") {
+            val audioTrack = room?.localParticipant
+                ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
+            audioTrack?.setAudioBufferCallback(null)
+        }
+        cleanup("release screen audio capturer") {
+            screenAudioCapturer?.releaseAudioResources()
+        }
         screenAudioCapturer = null
 
-        if (roomToDisconnect != null || capturerToRelease != null) {
-            // onDestroy is not a suspend function. Run best-effort LiveKit teardown
-            // in the existing service scope before cancelling it, rather than
-            // abandoning a connected room when Android destroys the service.
-            serviceScope.launch {
-                var cleanupError: String? = null
-                try {
-                    val audioTrack = roomToDisconnect?.localParticipant
-                        ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
-                    audioTrack?.setAudioBufferCallback(null)
-                    capturerToRelease?.releaseAudioResources()
-                    roomToDisconnect?.localParticipant?.setMicrophoneEnabled(false)
-                    roomToDisconnect?.localParticipant?.setScreenShareEnabled(false)
-                    roomToDisconnect?.disconnect()
-                } catch (e: Exception) {
-                    cleanupError = e.message ?: "Unexpected service shutdown interrupted broadcast cleanup."
-                    Log.w(TAG, "Unexpected shutdown cleanup failed: $cleanupError", e)
-                } finally {
-                    val payload = JSONObject()
-                        .put("success", false)
-                        .put("error", cleanupError ?: "Broadcast service ended unexpectedly; LiveKit cleanup was attempted.")
-                    eventListener?.invoke("gaminghub:native_broadcast_stopped", payload)
-                    serviceScope.cancel()
-                }
-            }
-        } else {
-            serviceScope.cancel()
+        cleanup("restore microphone audio device") {
+            (room?.lkObjects?.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(true)
         }
+        cleanup("disconnect LiveKit room") {
+            if (room != null && room.state != Room.State.DISCONNECTED) {
+                room.disconnect()
+            }
+        }
+        cleanup("release LiveKit room") {
+            room?.release()
+        }
+        liveKitRoom = null
+
+        GamingHubBridge.isBroadcasting = false
+        GamingHubBridge.pendingBroadcastOptions = null
+
+        val cleanupResult = JSONObject().put("success", cleanupErrors.isEmpty())
+        if (cleanupErrors.isNotEmpty()) {
+            cleanupResult.put("error", cleanupErrors.joinToString("; "))
+            Log.e(TAG, "Broadcast cleanup failed: ${cleanupErrors.joinToString("; ")}")
+        } else {
+            Log.i(TAG, "Broadcast cleanup completed successfully.")
+        }
+        try {
+            eventListener?.invoke("gaminghub:native_broadcast_stopped", cleanupResult)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to report broadcast cleanup result: ${e.message}", e)
+        }
+
+        serviceScope.cancel()
         super.onDestroy()
     }
 
