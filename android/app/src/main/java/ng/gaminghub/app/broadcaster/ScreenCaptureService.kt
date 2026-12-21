@@ -5,8 +5,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -83,6 +85,15 @@ class ScreenCaptureService : Service() {
     private fun handleStart(intent: Intent) {
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
         val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
+        if (
+            captureAudio &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            reportBroadcastFailure("Microphone permission is required for internal gameplay audio capture.")
+            stopSelf()
+            return
+        }
         val notification = createNotification("Transmitting $gameTitle gameplay...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -181,6 +192,9 @@ class ScreenCaptureService : Service() {
         // LiveKit's ScreenAudioCapturer mixes device playback into a published audio track.
         // It requires RECORD_AUDIO permission and a microphone foreground-service type.
         if (captureAudio && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                throw SecurityException("Microphone permission was revoked before internal gameplay audio capture started.")
+            }
             // Publish a LiveKit audio track, but disable physical microphone recording so
             // only the device/game playback captured by ScreenAudioCapturer is shared.
             (room.lkObjects.audioDeviceModule as? JavaAudioDeviceModule)?.setAudioRecordEnabled(false)
