@@ -247,9 +247,7 @@ class ScreenCaptureService : Service() {
 
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                screenAudioCapturer?.releaseAudioResources()
-            }
+                    screenAudioCapturer?.releaseAudioResources()
                 }
             } catch (e: Exception) {
                 stopError = stopError ?: e.message ?: "Unable to release internal audio capture."
@@ -335,7 +333,9 @@ class ScreenCaptureService : Service() {
             audioTrack?.setAudioBufferCallback(null)
         }
         cleanup("release screen audio capturer") {
-            screenAudioCapturer?.releaseAudioResources()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                screenAudioCapturer?.releaseAudioResources()
+            }
         }
         screenAudioCapturer = null
 
