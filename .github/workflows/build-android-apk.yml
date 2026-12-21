@@ -115,6 +115,11 @@ jobs:
           cd android
           ./gradlew assembleDebug --no-daemon --stacktrace -PGAMING_HUB_WEB_URL="$GAMING_HUB_WEB_URL"
 
+      - name: Run Android unit-test and lint tasks
+        run: |
+          cd android
+          ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
+
       - name: Print Debug Keystore SHA-1 & SHA-256 for Firebase Registration
         run: |
           echo "==================== ANDROID SIGNING REPORT ===================="
