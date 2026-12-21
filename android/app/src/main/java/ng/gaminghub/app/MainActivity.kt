@@ -369,6 +369,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         AIMatchObserverService.eventListener = null
+        ScreenCaptureService.eventListener = null
         webView.destroy()
         super.onDestroy()
     }
