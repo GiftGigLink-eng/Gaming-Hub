@@ -123,8 +123,10 @@ class GamingHubBridge(private val activity: Activity) {
             val projectionManager = activity.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             val captureIntent = projectionManager.createScreenCaptureIntent()
 
-            // Launches Android system permission dialog for dedicated observer session
-            activity.startActivityForResult(captureIntent, REQUEST_MEDIA_OBSERVER)
+            // Activity launches must run on the UI thread; JavaScript interfaces execute off-thread.
+            activity.runOnUiThread {
+                activity.startActivityForResult(captureIntent, REQUEST_MEDIA_OBSERVER)
+            }
 
             result.put("success", true)
             result.put("message", "Requested system screen observation consent dialog")
