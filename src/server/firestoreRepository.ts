@@ -1075,25 +1075,972 @@ export class FirestoreRepository {
     const cleanPin = inputPin.trim();
     if (!/^\\d{4,8}$/.test(cleanPin) || !storedHash) return false;
 
-    const parts = storedHash.split('$');
+    const parts = storedHash.split('
+  }
+
+  // Cursor Helpers
+  public static encodeCursor(createdAtOrObj: string | RoomPaginationCursor, docId?: string): string {
+    const payload: RoomPaginationCursor =
+      typeof createdAtOrObj === 'object'
+        ? createdAtOrObj
+        : { createdAt: createdAtOrObj, documentId: docId! };
+    return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  }
+
+  public static decodeCursor(rawCursor?: string): RoomPaginationCursor | null {
+    if (!rawCursor || typeof rawCursor !== 'string') return null;
+    try {
+      const jsonStr = Buffer.from(rawCursor, 'base64url').toString('utf8');
+      const parsed = JSON.parse(jsonStr);
+      const createdAtStr =
+        typeof parsed.createdAt === 'string'
+          ? parsed.createdAt
+          : typeof parsed.createdAt === 'number' && parsed.createdAt > 0
+          ? new Date(parsed.createdAt).toISOString()
+          : null;
+
+      if (
+        createdAtStr &&
+        !isNaN(Date.parse(createdAtStr)) &&
+        typeof parsed.documentId === 'string' &&
+        parsed.documentId.length > 0 &&
+        parsed.documentId.length <= 128
+      ) {
+        return {
+          createdAt: createdAtStr,
+          documentId: parsed.documentId,
+        };
+      }
+      throw new Error('Invalid cursor fields');
+    } catch (err) {
+      throw new MalformedCursorError('Malformed, invalid, or tampered pagination cursor.');
+    }
+  }
+
+  public async createRoom(
+    hostId: string,
+    hostName: string,
+    gameId: string,
+    gameTitle: string,
+    rawTitle: string,
+    visibility: RoomVisibility = 'public',
+    rawPin?: string,
+    rawCapacity?: number
+  ): Promise<MatchRoom & { room: MatchRoom; pin?: string }> {
+    if (!hostId) throw new RoomValidationError('Host ID is required to create a room.');
+    if (!gameId) throw new RoomValidationError('Game ID is required to create a room.');
+
+    const title = (rawTitle || '').trim();
+    if (title.length < 3 || title.length > 60) {
+      throw new RoomValidationError('Room title must be between 3 and 60 characters.');
+    }
+
+    if (visibility !== 'public' && visibility !== 'private') {
+      throw new RoomValidationError("Visibility must be either 'public' or 'private'.");
+    }
+
+    let maxParticipants = 4;
+    if (rawCapacity !== undefined && rawCapacity !== null) {
+      if (typeof rawCapacity !== 'number' || !Number.isInteger(rawCapacity) || rawCapacity < 2 || rawCapacity > 16) {
+        throw new RoomValidationError('Room player capacity must be an integer between 2 and 16.');
+      }
+      maxParticipants = rawCapacity;
+    }
+
+    let accessCodeHash: string | null = null;
+    let plaintextPin: string | undefined = undefined;
+
+    if (visibility === 'private') {
+      if (rawPin && rawPin.trim()) {
+        const clean = rawPin.trim();
+        if (!/^\d{4,8}$/.test(clean)) {
+          throw new RoomValidationError('Room access PIN must be between 4 and 8 digits.');
+        }
+        plaintextPin = clean;
+      } else {
+        // Auto-generate secure 6-digit PIN
+        plaintextPin = crypto.randomInt(100000, 1000000).toString();
+      }
+      accessCodeHash = await FirestoreRepository.hashPin(plaintextPin);
+    }
+
+    const roomId = `rm_${crypto.randomBytes(3).toString('hex').toLowerCase()}`;
+    const nowISO = new Date().toISOString();
+
+    const initialParticipants: Record<string, RoomParticipant> = {
+      [hostId]: {
+        userId: hostId,
+        displayName: hostName || 'Host',
+        joinedAt: nowISO,
+        isHost: true,
+      },
+    };
+
+    const newRoom: MatchRoom = {
+      id: roomId,
+      hostId,
+      hostName: hostName || 'Host',
+      gameId,
+      gameTitle: gameTitle || gameId,
+      title,
+      status: 'waiting',
+      visibility,
+      maxParticipants,
+      accessCodeHash,
+      participantCount: 1,
+      participants: initialParticipants,
+      stream: {
+        isLive: false,
+        streamUrl: null,
+        startedAt: null,
+        protocol: 'hls',
+      },
+      activeViewers: {},
+      viewerCount: 0,
+      createdAt: nowISO,
+      updatedAt: nowISO,
+    };
+
+    await this.db.collection('rooms').doc(roomId).set(newRoom);
+    const result: MatchRoom & { room?: MatchRoom; pin?: string } = {
+      ...newRoom,
+      pin: plaintextPin,
+    };
+    Object.defineProperty(result, 'room', {
+      get() { return newRoom; },
+      enumerable: false,
+      configurable: true,
+    });
+    return result as MatchRoom & { room: MatchRoom; pin?: string };
+  }
+
+  public async getRoom(roomId: string): Promise<MatchRoom | null> {
+    if (!roomId) return null;
+    const snap = await this.db.collection('rooms').doc(roomId).get();
+    if (!snap.exists) return null;
+    return snap.data() as MatchRoom;
+  }
+
+  // Reset Room PIN (Host Only)
+  public async resetRoomPin(roomId: string, hostId: string, newPin?: string): Promise<MatchRoom & { room: MatchRoom; pin: string }> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!hostId) throw new RoomValidationError('Host ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    let generatedPin = (newPin || '').trim();
+    if (generatedPin) {
+      if (!/^\d{4,8}$/.test(generatedPin)) {
+        throw new RoomValidationError('New PIN must be between 4 and 8 digits.');
+      }
+    } else {
+      generatedPin = crypto.randomInt(100000, 1000000).toString();
+    }
+
+    const newHash = await FirestoreRepository.hashPin(generatedPin);
+
+    const updated = await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      const room = snap.data() as MatchRoom;
+      if (room.hostId !== hostId) {
+        throw new UnauthorizedHostActionError('Only the room host can reset the room PIN.');
+      }
+      if (room.status === 'ended') {
+        throw new RoomEndedError(`Room '${roomId}' has already ended.`);
+      }
+
+      const nowISO = new Date().toISOString();
+      const updatedRoom: MatchRoom = {
+        ...room,
+        visibility: 'private',
+        accessCodeHash: newHash,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+
+    const result: MatchRoom & { room?: MatchRoom; pin: string } = {
+      ...updated,
+      pin: generatedPin,
+    };
+    Object.defineProperty(result, 'room', {
+      get() { return updated; },
+      enumerable: false,
+      configurable: true,
+    });
+    return result as MatchRoom & { room: MatchRoom; pin: string };
+  }
+
+  // Dual-Stream Deterministic Public & Legacy Room Listing
+  public async listRooms(
+    gameId?: string,
+    status?: RoomStatus,
+    limitCount = 20,
+    rawCursor?: string
+  ): Promise<{ rooms: MatchRoom[]; nextCursor: string | null }> {
+    const limit = Math.min(Math.max(limitCount || 20, 1), 50);
+    const cursor = FirestoreRepository.decodeCursor(rawCursor);
+
+    // Stream A: Explicit Public Rooms
+    let streamAQuery: FirebaseFirestore.Query = this.db.collection('rooms')
+      .where('visibility', '==', 'public');
+
+    if (status) {
+      streamAQuery = streamAQuery.where('status', '==', status);
+    } else {
+      streamAQuery = streamAQuery.where('status', 'in', ['waiting', 'live']);
+    }
+
+    if (gameId && gameId !== 'all') {
+      streamAQuery = streamAQuery.where('gameId', '==', gameId);
+    }
+
+    streamAQuery = streamAQuery
+      .orderBy('createdAt', 'desc')
+      .orderBy(FieldPath.documentId(), 'desc');
+
+    if (cursor) {
+      streamAQuery = streamAQuery.startAfter(cursor.createdAt, cursor.documentId);
+    }
+    streamAQuery = streamAQuery.limit(limit);
+
+    // Stream B: Legacy Scan (where visibility is absent)
+    let streamBQuery: FirebaseFirestore.Query = this.db.collection('rooms');
+    if (status) {
+      streamBQuery = streamBQuery.where('status', '==', status);
+    } else {
+      streamBQuery = streamBQuery.where('status', 'in', ['waiting', 'live']);
+    }
+
+    if (gameId && gameId !== 'all') {
+      streamBQuery = streamBQuery.where('gameId', '==', gameId);
+    }
+
+    streamBQuery = streamBQuery
+      .orderBy('createdAt', 'desc')
+      .orderBy(FieldPath.documentId(), 'desc');
+
+    if (cursor) {
+      streamBQuery = streamBQuery.startAfter(cursor.createdAt, cursor.documentId);
+    }
+    // Read a buffer to allow in-memory filtering of private rooms without starving
+    streamBQuery = streamBQuery.limit(limit * 2);
+
+    const [snapA, snapB] = await Promise.all([streamAQuery.get(), streamBQuery.get()]);
+
+    const roomMap = new Map<string, MatchRoom>();
+
+    snapA.forEach((doc) => {
+      const r = doc.data() as MatchRoom;
+      roomMap.set(r.id, r);
+    });
+
+    snapB.forEach((doc) => {
+      const r = doc.data() as MatchRoom;
+      // Accept only legacy rooms where visibility is absent (undefined)
+      if (r.visibility === undefined || r.visibility === null) {
+        roomMap.set(r.id, r);
+      }
+    });
+
+    // Deterministic sort: createdAt DESC, documentId DESC
+    const sorted = Array.from(roomMap.values()).sort((a, b) => {
+      const timeA = new Date(a.createdAt).getTime();
+      const timeB = new Date(b.createdAt).getTime();
+      if (timeA !== timeB) {
+        return timeB - timeA;
+      }
+      return b.id.localeCompare(a.id);
+    });
+
+    const pageItems = sorted.slice(0, limit);
+    const nextCursor = pageItems.length === limit
+      ? FirestoreRepository.encodeCursor(pageItems[pageItems.length - 1].createdAt, pageItems[pageItems.length - 1].id)
+      : null;
+
+    return { rooms: pageItems, nextCursor };
+  }
+
+  // Universal Join Room with Capacity Enforcement
+  public async joinRoom(
+    roomId: string,
+    userId: string,
+    userName: string,
+    providedPin?: string
+  ): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!userId) throw new RoomValidationError('User ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) {
+        throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      }
+
+      const room = snap.data() as MatchRoom;
+      if (room.status === 'ended') {
+        throw new RoomEndedError(`Room '${roomId}' has already ended.`);
+      }
+
+      // Idempotency: Already in room?
+      if (room.participants && room.participants[userId]) {
+        return room;
+      }
+
+      // Check Private Room PIN if room is private
+      if (room.visibility === 'private') {
+        if (!providedPin) {
+          throw new InvalidAccessCodeError('This room is private. A valid PIN is required to join.');
+        }
+        if (!room.accessCodeHash) {
+          throw new RoomSecurityConfigurationError('Room PIN security verification is missing on this room.');
+        }
+        const isValidPin = await FirestoreRepository.verifyPin(providedPin, room.accessCodeHash);
+        if (!isValidPin) {
+          throw new InvalidAccessCodeError('Incorrect room access PIN.');
+        }
+      }
+
+      // Universal Capacity Check
+      const currentParticipants = Object.keys(room.participants || {});
+      // Legacy rooms preserve their existing count without imposing an unexpected 4-player cap
+      if (room.maxParticipants !== undefined && room.maxParticipants !== null) {
+        if (currentParticipants.length >= room.maxParticipants) {
+          throw new RoomCapacityFullError(
+            `This match room has reached its maximum player capacity of ${room.maxParticipants}.`
+          );
+        }
+      }
+
+      const nowISO = new Date().toISOString();
+      const participants = { ...(room.participants || {}) };
+
+      participants[userId] = {
+        userId,
+        displayName: userName || 'Player',
+        joinedAt: participants[userId]?.joinedAt || nowISO,
+        isHost: (room.hostId === userId),
+      };
+
+      const updatedRoom: MatchRoom = {
+        ...room,
+        participants,
+        participantCount: Object.keys(participants).length,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  // ==========================================
+  // INVITATIONS MANAGEMENT (SUBCOLLECTION)
+  // ==========================================
+
+  // Create Room Invitation (Host Only)
+  public async createInvitation(
+    roomId: string,
+    hostId: string,
+    label?: string,
+    maxUses?: number | null,
+    expiresInHours?: number | null
+  ): Promise<{ invitation: RoomInvitation; rawToken: string }> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!hostId) throw new RoomValidationError('Host ID is required.');
+    if (label !== undefined && typeof label !== 'string') {
+      throw new RoomValidationError('Invitation label must be text.');
+    }
+    if (maxUses !== undefined && maxUses !== null &&
+        (!Number.isSafeInteger(maxUses) || maxUses < 1)) {
+      throw new RoomValidationError('Invitation maximum uses must be a positive whole number.');
+    }
+    if (expiresInHours !== undefined && expiresInHours !== null &&
+        (!Number.isFinite(expiresInHours) || expiresInHours <= 0 ||
+         !Number.isFinite(Date.now() + expiresInHours * 3600 * 1000) ||
+         Math.abs(Date.now() + expiresInHours * 3600 * 1000) > 8.64e15)) {
+      throw new RoomValidationError('Invitation expiry must be a valid positive number of hours.');
+    }
+
+    const roomSnap = await this.db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+    const room = roomSnap.data() as MatchRoom;
+    if (room.hostId !== hostId) {
+      throw new UnauthorizedHostActionError('Only the room host can create invitations.');
+    }
+    if (room.status === 'ended') {
+      throw new RoomEndedError('Cannot create invitations for an ended room.');
+    }
+
+    const rawToken = crypto.randomBytes(24).toString('base64url'); // 32 chars, ~192 bits
+    const pepper = process.env.ROOM_ACCESS_PEPPER;
+    if (!pepper || typeof pepper !== 'string' || pepper.trim().length < 32) {
+      throw new RoomSecurityConfigurationError(
+        'Server secret configuration is missing or invalid. ROOM_ACCESS_PEPPER must be at least 32 characters.'
+      );
+    }
+    const tokenHash = crypto.createHmac('sha256', pepper.trim()).update(rawToken).digest('hex');
+
+    const invId = `inv_${crypto.randomBytes(4).toString('hex')}`;
+    const now = Date.now();
+    const nowISO = new Date(now).toISOString();
+
+    const expiresAt: string | null = expiresInHours == null
+      ? null
+      : new Date(now + expiresInHours * 3600 * 1000).toISOString();
+
+    const parsedMaxUses: number | null = maxUses ?? null;
+
+    const invitation: RoomInvitation = {
+      id: invId,
+      roomId,
+      createdBy: hostId,
+      tokenHash,
+      label: (label || 'Match Invitation').trim().slice(0, 50),
+      maxUses: parsedMaxUses,
+      usedCount: 0,
+      expiresAt,
+      isRevoked: false,
+      status: 'active',
+      createdAt: nowISO,
+    };
+
+    await this.db
+      .collection('rooms')
+      .doc(roomId)
+      .collection('invitations')
+      .doc(invId)
+      .set(invitation);
+
+    return { invitation, rawToken };
+  }
+
+  // List Invitations (Host Only)
+  public async listInvitations(roomId: string, hostId: string): Promise<RoomInvitation[]> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    const roomSnap = await this.db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+    const room = roomSnap.data() as MatchRoom;
+    if (room.hostId !== hostId) {
+      throw new UnauthorizedHostActionError('Only the room host can view room invitations.');
+    }
+
+    const snap = await this.db
+      .collection('rooms')
+      .doc(roomId)
+      .collection('invitations')
+      .orderBy('createdAt', 'desc')
+      .limit(100)
+      .get();
+
+    const invites: RoomInvitation[] = [];
+    const nowMs = Date.now();
+    snap.forEach((doc) => {
+      const data = doc.data() as RoomInvitation;
+      const isRevoked = data.isRevoked;
+      const isExpired = data.expiresAt ? nowMs > new Date(data.expiresAt).getTime() : false;
+      const isExhausted = data.maxUses ? data.usedCount >= data.maxUses : false;
+      const status: 'active' | 'revoked' | 'expired' | 'exhausted' =
+        isRevoked ? 'revoked' : isExpired ? 'expired' : isExhausted ? 'exhausted' : 'active';
+      invites.push({ ...data, status });
+    });
+    return invites;
+  }
+
+  // Revoke Invitation (Host Only)
+  public async revokeInvitation(roomId: string, invitationId: string, hostId: string): Promise<RoomInvitation> {
+    const roomSnap = await this.db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+    const room = roomSnap.data() as MatchRoom;
+    if (room.hostId !== hostId) {
+      throw new UnauthorizedHostActionError('Only the room host can revoke invitations.');
+    }
+
+    const inviteRef = this.db.collection('rooms').doc(roomId).collection('invitations').doc(invitationId);
+    const snap = await inviteRef.get();
+    if (!snap.exists) throw new InviteNotFoundError('Invitation not found.');
+
+    const invite = snap.data() as RoomInvitation;
+    const nowISO = new Date().toISOString();
+    const updated: RoomInvitation = {
+      ...invite,
+      isRevoked: true,
+      status: 'revoked',
+      revokedAt: nowISO,
+    };
+
+    await inviteRef.set(updated, { merge: true });
+    return updated;
+  }
+
+  // Redeem Invitation Atomically in a Firestore Transaction
+  public async redeemInvitation(
+    roomId: string,
+    rawToken: string,
+    userId: string,
+    userName: string
+  ): Promise<{ room: MatchRoom; alreadyMember: boolean }> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!rawToken) throw new RoomValidationError('Invitation token is required.');
+    if (!userId) throw new RoomValidationError('User ID is required.');
+
+    const pepper = process.env.ROOM_ACCESS_PEPPER;
+    if (!pepper || typeof pepper !== 'string' || pepper.trim().length < 32) {
+      throw new RoomSecurityConfigurationError(
+        'Server secret configuration is missing or invalid. ROOM_ACCESS_PEPPER must be at least 32 characters.'
+      );
+    }
+    const tokenHash = crypto.createHmac('sha256', pepper.trim()).update(rawToken).digest('hex');
+
+    // Find invitation by tokenHash
+    const inviteQuerySnap = await this.db
+      .collection('rooms')
+      .doc(roomId)
+      .collection('invitations')
+      .where('tokenHash', '==', tokenHash)
+      .limit(1)
+      .get();
+
+    if (inviteQuerySnap.empty) {
+      throw new InviteNotFoundError('Invalid invitation link or token.');
+    }
+
+    const inviteDoc = inviteQuerySnap.docs[0];
+    const inviteRef = inviteDoc.ref;
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const roomSnap = await t.get(roomRef);
+      if (!roomSnap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      const room = roomSnap.data() as MatchRoom;
+      if (room.status === 'ended') {
+        throw new RoomEndedError(`Room '${roomId}' has already ended.`);
+      }
+
+      // Idempotency check: Already inside?
+      if (room.participants && room.participants[userId]) {
+        return { room, alreadyMember: true };
+      }
+
+      // Universal Capacity Check
+      const currentParticipants = Object.keys(room.participants || {});
+      if (room.maxParticipants !== undefined && room.maxParticipants !== null) {
+        if (currentParticipants.length >= room.maxParticipants) {
+          throw new RoomCapacityFullError(
+            `This match room has reached its maximum player capacity of ${room.maxParticipants}.`
+          );
+        }
+      }
+
+      // Read invite document inside transaction
+      const currentInviteSnap = await t.get(inviteRef);
+      if (!currentInviteSnap.exists) throw new InviteNotFoundError('Invitation does not exist.');
+      const currentInvite = currentInviteSnap.data() as RoomInvitation;
+
+      // Validation
+      if (currentInvite.isRevoked) {
+        throw new InviteRevokedError('This invitation has been revoked by the host.');
+      }
+      if (currentInvite.expiresAt && Date.now() > new Date(currentInvite.expiresAt).getTime()) {
+        throw new InviteExpiredError('This invitation link has expired.');
+      }
+      if (currentInvite.maxUses !== null && currentInvite.usedCount >= currentInvite.maxUses) {
+        throw new InviteUsageLimitExceededError('This invitation has reached its maximum usage limit.');
+      }
+
+      const nowISO = new Date().toISOString();
+      const participants = { ...(room.participants || {}) };
+      participants[userId] = {
+        userId,
+        displayName: userName || 'Player',
+        joinedAt: nowISO,
+        isHost: (room.hostId === userId),
+      };
+
+      const updatedRoom: MatchRoom = {
+        ...room,
+        participants,
+        participantCount: Object.keys(participants).length,
+        updatedAt: nowISO,
+      };
+
+      t.update(inviteRef, {
+        usedCount: currentInvite.usedCount + 1,
+        lastUsedAt: nowISO,
+      });
+
+      t.set(roomRef, updatedRoom);
+
+      return { room: updatedRoom, alreadyMember: false };
+    });
+  }
+
+  public async leaveRoom(roomId: string, userId: string): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!userId) throw new RoomValidationError('User ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) {
+        throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      }
+
+      const room = snap.data() as MatchRoom;
+      const participants = { ...(room.participants || {}) };
+      delete participants[userId];
+
+      const nowISO = new Date().toISOString();
+      const updatedRoom: MatchRoom = {
+        ...room,
+        participants,
+        participantCount: Object.keys(participants).length,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public async closeRoom(roomId: string, hostId: string): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!hostId) throw new RoomValidationError('Host ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) {
+        throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      }
+
+      const room = snap.data() as MatchRoom;
+      if (room.hostId !== hostId) {
+        throw new UnauthorizedHostActionError('Only the room host can close this room.');
+      }
+
+      const nowISO = new Date().toISOString();
+      const updatedRoom: MatchRoom = {
+        ...room,
+        status: 'ended',
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public async updateRoomStatus(
+    roomId: string,
+    hostId: string,
+    newStatus: RoomStatus
+  ): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!hostId) throw new RoomValidationError('Host ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+
+      const room = snap.data() as MatchRoom;
+      if (room.hostId !== hostId) {
+        throw new UnauthorizedHostActionError('Only the room host can update room status.');
+      }
+
+      const nowISO = new Date().toISOString();
+      const updatedRoom: MatchRoom = {
+        ...room,
+        status: newStatus,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public pruneStaleViewers(
+    activeViewers?: Record<string, RoomViewer>,
+    cutoffMs = 30000
+  ): Record<string, RoomViewer> {
+    if (!activeViewers) return {};
+    const now = Date.now();
+    const result: Record<string, RoomViewer> = {};
+    for (const [uid, viewer] of Object.entries(activeViewers)) {
+      const lastSeen = new Date(viewer.lastSeenAt).getTime();
+      if (!isNaN(lastSeen) && now - lastSeen <= cutoffMs) {
+        result[uid] = viewer;
+      }
+    }
+    return result;
+  }
+
+  public async heartbeatViewer(
+    roomId: string,
+    uid: string,
+    displayName: string
+  ): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!uid) throw new RoomValidationError('User ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) {
+        throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      }
+
+      const room = snap.data() as MatchRoom;
+      if (room.status === 'ended') {
+        throw new RoomEndedError(`Room '${roomId}' has already ended.`);
+      }
+
+      const nowISO = new Date().toISOString();
+      const viewers = this.pruneStaleViewers(room.activeViewers);
+
+      viewers[uid] = {
+        uid,
+        displayName: displayName || 'Player',
+        joinedAt: viewers[uid]?.joinedAt || nowISO,
+        lastSeenAt: nowISO,
+      };
+
+      const updatedRoom: MatchRoom = {
+        ...room,
+        activeViewers: viewers,
+        viewerCount: Object.keys(viewers).length,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public async leaveRoomViewer(roomId: string, uid: string): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!uid) throw new RoomValidationError('User ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) {
+        throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+      }
+
+      const room = snap.data() as MatchRoom;
+      const viewers = this.pruneStaleViewers(room.activeViewers);
+      delete viewers[uid];
+
+      const nowISO = new Date().toISOString();
+      const updatedRoom: MatchRoom = {
+        ...room,
+        activeViewers: viewers,
+        viewerCount: Object.keys(viewers).length,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public async updateBroadcastStatus(
+    roomId: string,
+    hostId: string,
+    isLive: boolean,
+    streamUrl?: string | null,
+    protocol: 'hls' | 'webrtc' | 'custom' = 'hls'
+  ): Promise<MatchRoom> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!hostId) throw new RoomValidationError('Host ID is required.');
+
+    const roomRef = this.db.collection('rooms').doc(roomId);
+
+    return await this.db.runTransaction(async (t) => {
+      const snap = await t.get(roomRef);
+      if (!snap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+
+      const room = snap.data() as MatchRoom;
+      if (room.hostId !== hostId) {
+        throw new UnauthorizedHostActionError('Only the room host can update broadcast settings.');
+      }
+      if (room.status === 'ended') {
+        throw new RoomEndedError(`Cannot broadcast: room '${roomId}' has already ended.`);
+      }
+
+      const nowISO = new Date().toISOString();
+      const sanitizedUrl = streamUrl ? streamUrl.trim() : null;
+
+      if (isLive && sanitizedUrl) {
+        if (
+          !sanitizedUrl.startsWith('https://') &&
+          !sanitizedUrl.startsWith('rtmp://') &&
+          !sanitizedUrl.startsWith('wss://')
+        ) {
+          throw new RoomValidationError('Stream URL must use a secure protocol (https://, wss://, or rtmp://).');
+        }
+      }
+
+      const streamState: RoomStreamState = {
+        isLive,
+        streamUrl: isLive ? sanitizedUrl : null,
+        startedAt: isLive ? (room.stream?.startedAt || nowISO) : null,
+        protocol: protocol || 'hls',
+      };
+
+      const updatedRoom: MatchRoom = {
+        ...room,
+        status: isLive ? 'live' : room.status,
+        stream: streamState,
+        updatedAt: nowISO,
+      };
+
+      t.set(roomRef, updatedRoom);
+      return updatedRoom;
+    });
+  }
+
+  public async sendMessage(
+    roomId: string,
+    senderId: string,
+    senderName: string,
+    rawText: string
+  ): Promise<ChatMessage> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!senderId) throw new RoomValidationError('Sender ID is required.');
+
+    const text = (rawText || '').trim();
+    if (text.length < 1 || text.length > 300) {
+      throw new RoomValidationError('Message length must be between 1 and 300 characters.');
+    }
+
+    const now = Date.now();
+    const lastTime = this.userLastMessageMap.get(senderId) || 0;
+    if (now - lastTime < 1000) {
+      throw new ChatRateLimitError('You are sending messages too quickly. Please wait a second.');
+    }
+    this.userLastMessageMap.set(senderId, now);
+
+    const roomSnap = await this.db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) {
+      throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+    }
+
+    const room = roomSnap.data() as MatchRoom;
+    if (room.status === 'ended') {
+      throw new RoomEndedError('Cannot send message: this match room has ended.');
+    }
+
+    if (!room.participants || !room.participants[senderId]) {
+      throw new ChatUnauthorizedError('You must join this room before sending chat messages.');
+    }
+
+    const msgId = `msg_${now}_${crypto.randomBytes(3).toString('hex')}`;
+    const nowISO = new Date().toISOString();
+
+    const chatMsg: ChatMessage = {
+      id: msgId,
+      roomId,
+      senderId,
+      senderName: senderName || 'Player',
+      text,
+      createdAt: nowISO,
+    };
+
+    await this.db
+      .collection('rooms')
+      .doc(roomId)
+      .collection('messages')
+      .doc(msgId)
+      .set(chatMsg);
+
+    return chatMsg;
+  }
+
+  public async getMessages(roomId: string, userId: string, limitCount = 50): Promise<ChatMessage[]> {
+    if (!roomId) throw new RoomValidationError('Room ID is required.');
+    if (!userId) throw new RoomValidationError('User ID is required.');
+
+    // Enforce a 1-100 message page even when callers pass NaN, Infinity, zero, or a huge value.
+    const safeLimit = Number.isFinite(limitCount)
+      ? Math.min(Math.max(Math.trunc(limitCount), 1), 100)
+      : 50;
+
+    const roomSnap = await this.db.collection('rooms').doc(roomId).get();
+    if (!roomSnap.exists) {
+      throw new RoomNotFoundError(`Room '${roomId}' not found.`);
+    }
+
+    const room = roomSnap.data() as MatchRoom;
+    if (room.status === 'ended') {
+      throw new RoomEndedError(`Room '${roomId}' has already ended.`);
+    }
+
+    if (!room.participants || !room.participants[userId]) {
+      throw new ChatUnauthorizedError('You must be an active room participant to read messages.');
+    }
+
+    const snap = await this.db
+      .collection('rooms')
+      .doc(roomId)
+      .collection('messages')
+      .orderBy('createdAt', 'desc')
+      .limit(safeLimit)
+      .get();
+
+    const messages: ChatMessage[] = [];
+    snap.forEach((doc) => {
+      messages.push(doc.data() as ChatMessage);
+    });
+
+    messages.reverse();
+    return messages;
+  }
+}
+
+export const firestoreRepo = new FirestoreRepository();
+);
     if (parts.length !== 7 || parts[0] !== 'scrypt') {
       return false;
     }
     const [, version, NStr, rStr, pStr, saltHex, expectedKeyHex] = parts;
-    const N = parseInt(NStr, 10);
-    const r = parseInt(rStr, 10);
-    const p = parseInt(pStr, 10);
+    // Accept only the parameters emitted by hashPin. Never let malformed stored
+    // metadata select unbounded scrypt work or cause a length-mismatch exception.
+    if (
+      version !== 'v1' ||
+      NStr !== '16384' ||
+      rStr !== '8' ||
+      pStr !== '1' ||
+      !/^[a-f0-9]{32}$/i.test(saltHex) ||
+      !/^[a-f0-9]{128}$/i.test(expectedKeyHex)
+    ) {
+      return false;
+    }
     const salt = Buffer.from(saltHex, 'hex');
 
     const combinedInput = `${cleanPin}:${pepper.trim()}`;
     const derivedKey = await new Promise<Buffer>((resolve, reject) => {
-      crypto.scrypt(combinedInput, salt, 64, { N, r, p }, (err, key) => {
+      crypto.scrypt(combinedInput, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => {
         if (err) reject(err);
         else resolve(key);
       });
     });
 
-    return crypto.timingSafeEqual(derivedKey, Buffer.from(expectedKeyHex, 'hex'));
+    const expectedKey = Buffer.from(expectedKeyHex, 'hex');
+    return expectedKey.length === derivedKey.length && crypto.timingSafeEqual(derivedKey, expectedKey);
   }
 
   // Cursor Helpers
