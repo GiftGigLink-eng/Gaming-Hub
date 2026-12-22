@@ -96,6 +96,10 @@ export async function runAllRoomPrivacyTests() {
 
       const isWrong = await FirestoreRepository.verifyPin('0000', hash);
       assert.strictEqual(isWrong, false, 'Incorrect PIN must verify as false');
+      const malformedNumericPin = await FirestoreRepository.verifyPin(123456 as any, hash);
+      assert.strictEqual(malformedNumericPin, false, 'Non-string PIN input must fail safely');
+      const malformedTextPin = await FirestoreRepository.verifyPin('12x4', hash);
+      assert.strictEqual(malformedTextPin, false, 'Non-numeric PIN input must fail safely');
     });
 
     await run('PIN Security: Fail-closed if ROOM_ACCESS_PEPPER is missing or under 32 characters', async () => {
