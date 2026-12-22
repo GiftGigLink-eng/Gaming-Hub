@@ -1649,6 +1649,9 @@ export class FirestoreRepository {
       if (currentInvite.status === 'expired') {
         throw new InviteExpiredError('This invitation link has expired.');
       }
+      if (currentInvite.status === 'exhausted') {
+        throw new InviteUsageLimitExceededError('This invitation has reached its maximum usage limit.');
+      }
       if (
         currentInvite.expiresAt !== null &&
         currentInvite.expiresAt !== undefined
@@ -1665,7 +1668,7 @@ export class FirestoreRepository {
         if (!Number.isSafeInteger(currentInvite.maxUses) || currentInvite.maxUses < 1) {
           throw new InviteUsageLimitExceededError('Invitation usage limit is invalid.');
         }
-        if (currentInvite.usedCount >= currentInvite.maxUses || currentInvite.status === 'exhausted') {
+        if (currentInvite.usedCount >= currentInvite.maxUses) {
           throw new InviteUsageLimitExceededError('This invitation has reached its maximum usage limit.');
         }
       }
