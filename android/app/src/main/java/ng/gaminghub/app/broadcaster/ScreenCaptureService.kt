@@ -332,8 +332,8 @@ class ScreenCaptureService : Service() {
                 ?.getTrackPublication(Track.Source.MICROPHONE)?.track as? LocalAudioTrack
             audioTrack?.setAudioBufferCallback(null)
         }
-        cleanup("release screen audio capturer") {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cleanup("release screen audio capturer") {
                 screenAudioCapturer?.releaseAudioResources()
             }
         }
