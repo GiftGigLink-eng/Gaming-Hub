@@ -91,7 +91,8 @@ export class LiveKitService {
     // Role-based permissions
     const canPublish = isHost;
     const canSubscribe = true;
-    const canPublishData = true;
+    // Chat is server-authoritative; viewers do not need LiveKit data-publish rights.
+    const canPublishData = isHost;
 
     // Create Access Token
     const at = new AccessToken(apiKey, apiSecret, {
