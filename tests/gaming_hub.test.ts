@@ -699,6 +699,7 @@ export async function runAllTests() {
 
     assert.strictEqual(tokenResponse.participant.isHost, false, 'Viewer must not have host flag');
     assert.strictEqual(tokenResponse.permissions.canPublish, false, 'Viewer cannot have canPublish permission');
+    assert.strictEqual(tokenResponse.permissions.canPublishData, false, 'Viewer cannot publish LiveKit data messages');
     assert.strictEqual(tokenResponse.permissions.canSubscribe, true, 'Viewer must have canSubscribe permission');
     assert.strictEqual(tokenResponse.participant.identity, viewerId);
 
@@ -707,6 +708,7 @@ export async function runAllTests() {
     assert.strictEqual(claims.sub, viewerId);
     assert.strictEqual(claims.video?.room, room.id);
     assert.strictEqual(claims.video?.canPublish, false, 'Token JWT video grant must have canPublish: false');
+    assert.strictEqual(claims.video?.canPublishData, false, 'Token JWT video grant must have canPublishData: false');
     assert.strictEqual(claims.video?.canSubscribe, true, 'Token JWT video grant must have canSubscribe: true');
     assert.strictEqual(claims.video?.roomJoin, true);
 
@@ -735,6 +737,7 @@ export async function runAllTests() {
 
     assert.strictEqual(tokenResponse.participant.isHost, true, 'Host must be recognized as room host');
     assert.strictEqual(tokenResponse.permissions.canPublish, true, 'Host must receive canPublish: true');
+    assert.strictEqual(tokenResponse.permissions.canPublishData, true, 'Verified host may publish LiveKit data messages');
     assert.strictEqual(tokenResponse.permissions.canSubscribe, true, 'Host must receive canSubscribe: true');
     assert.strictEqual(tokenResponse.participant.identity, hostId);
 
@@ -743,6 +746,7 @@ export async function runAllTests() {
     assert.strictEqual(claims.sub, hostId);
     assert.strictEqual(claims.video?.room, room.id);
     assert.strictEqual(claims.video?.canPublish, true, 'Token JWT video grant must have canPublish: true');
+    assert.strictEqual(claims.video?.canPublishData, true, 'Token JWT video grant must have canPublishData: true');
     assert.strictEqual(claims.video?.canSubscribe, true, 'Token JWT video grant must have canSubscribe: true');
     assert.strictEqual(claims.video?.roomJoin, true);
 
