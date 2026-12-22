@@ -69,12 +69,5 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
 
-        <!-- AI Match Observer Foreground Service for low-power, local on-device frame observation -->
-        <service
-            android:name=".observer.AIMatchObserverService"
-            android:enabled="true"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
-
     </application>
 </manifest>
