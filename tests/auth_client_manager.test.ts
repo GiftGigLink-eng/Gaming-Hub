@@ -331,6 +331,42 @@ async function runAllClientAuthManagerTests() {
   });
 
   // -------------------------------------------------------------
+  // Test 8: Concurrent-refresh recovery rejects incomplete token pairs
+  // -------------------------------------------------------------
+  await runTest('8. Concurrent-refresh recovery rejects an incomplete token pair and restores authenticated state', async () => {
+    const storage = new InMemorySecureTokenStorage();
+    let refreshCalls = 0;
+    const mockFetch = async (_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      refreshCalls++;
+      const body = JSON.parse(String(init?.body));
+      if (refreshCalls === 1) {
+        assert.strictEqual(body.refreshToken, initialTokens.refreshToken);
+        // Simulate another context rotating secure storage before the first request returns 409.
+        await storage.setRefreshToken('sibling_rotated_refresh_token');
+        return new Response(JSON.stringify({ success: false }), { status: 409 });
+      }
+      assert.strictEqual(body.refreshToken, 'sibling_rotated_refresh_token');
+      return new Response(
+        JSON.stringify({
+          success: true,
+          tokens: { accessToken: 'incomplete_recovery_access_token', expiresIn: 900 },
+        }),
+        { status: 200 }
+      );
+    };
+
+    const manager = new AuthManager({ storage, customFetch: mockFetch });
+    await manager.setSession({ user: mockUser, tokens: initialTokens });
+    const result = await manager.refreshSession();
+
+    assert.strictEqual(refreshCalls, 2, 'Recovery should make exactly one retry after the 409 response.');
+    assert.strictEqual(result, null, 'An incomplete token pair must not be accepted.');
+    assert.strictEqual(manager.getAccessToken(), initialTokens.accessToken, 'Existing access token must remain unchanged.');
+    assert.strictEqual(manager.getState().status, 'authenticated', 'A failed recovery must not leave the session stuck refreshing.');
+    assert.strictEqual(await storage.getRefreshToken(), 'sibling_rotated_refresh_token', 'The valid stored refresh token must not be overwritten.');
+  });
+
+  // -------------------------------------------------------------
   // Test 8: Logout and session cleanup
   // -------------------------------------------------------------
   await runTest('8. Logout: Notifies server, clears in-memory tokens, and wipes secure storage', async () => {
