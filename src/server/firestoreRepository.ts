@@ -1071,8 +1071,9 @@ export class FirestoreRepository {
         'Server secret configuration is missing or invalid. ROOM_ACCESS_PEPPER must be at least 32 characters.'
       );
     }
-    const cleanPin = (inputPin || '').trim();
-    if (!cleanPin || !storedHash) return false;
+    if (typeof inputPin !== 'string' || typeof storedHash !== 'string') return false;
+    const cleanPin = inputPin.trim();
+    if (!/^\\d{4,8}$/.test(cleanPin) || !storedHash) return false;
 
     const parts = storedHash.split('$');
     if (parts.length !== 7 || parts[0] !== 'scrypt') {
