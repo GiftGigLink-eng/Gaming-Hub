@@ -1642,15 +1642,32 @@ export class FirestoreRepository {
       if (!currentInviteSnap.exists) throw new InviteNotFoundError('Invitation does not exist.');
       const currentInvite = currentInviteSnap.data() as RoomInvitation;
 
-      // Validation
-      if (currentInvite.isRevoked) {
+      // Validation: fail closed for revoked, expired, or malformed invitation state.
+      if (currentInvite.isRevoked || currentInvite.status === 'revoked') {
         throw new InviteRevokedError('This invitation has been revoked by the host.');
       }
-      if (currentInvite.expiresAt && Date.now() > new Date(currentInvite.expiresAt).getTime()) {
+      if (currentInvite.status === 'expired') {
         throw new InviteExpiredError('This invitation link has expired.');
       }
-      if (currentInvite.maxUses !== null && currentInvite.usedCount >= currentInvite.maxUses) {
-        throw new InviteUsageLimitExceededError('This invitation has reached its maximum usage limit.');
+      if (
+        currentInvite.expiresAt !== null &&
+        currentInvite.expiresAt !== undefined
+      ) {
+        const expiresAtMs = Date.parse(currentInvite.expiresAt);
+        if (!Number.isFinite(expiresAtMs) || Date.now() >= expiresAtMs) {
+          throw new InviteExpiredError('This invitation link has expired or is invalid.');
+        }
+      }
+      if (!Number.isSafeInteger(currentInvite.usedCount) || currentInvite.usedCount < 0) {
+        throw new InviteUsageLimitExceededError('Invitation usage data is invalid.');
+      }
+      if (currentInvite.maxUses !== null && currentInvite.maxUses !== undefined) {
+        if (!Number.isSafeInteger(currentInvite.maxUses) || currentInvite.maxUses < 1) {
+          throw new InviteUsageLimitExceededError('Invitation usage limit is invalid.');
+        }
+        if (currentInvite.usedCount >= currentInvite.maxUses || currentInvite.status === 'exhausted') {
+          throw new InviteUsageLimitExceededError('This invitation has reached its maximum usage limit.');
+        }
       }
 
       const nowISO = new Date().toISOString();
