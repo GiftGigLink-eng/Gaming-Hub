@@ -7,10 +7,15 @@ on:
         description: 'Optional build note or reason'
         required: false
         default: 'Manual trigger from Android mobile'
+      web_app_url:
+        description: 'Optional deployed HTTPS Gaming Hub URL (or set repository variable GAMING_HUB_WEB_URL)'
+        required: false
+        default: ''
   push:
     branches:
       - main
       - master
+      - maintenance/free-to-play-redesign
     paths:
       - 'android/**'
       - '.github/workflows/build-android-apk.yml'
@@ -104,9 +109,16 @@ jobs:
           ./gradlew --version
 
       - name: Build Debug APK
+        env:
+          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
         run: |
           cd android
-          ./gradlew assembleDebug --no-daemon --stacktrace
+          ./gradlew assembleDebug --no-daemon --stacktrace -PGAMING_HUB_WEB_URL="$GAMING_HUB_WEB_URL"
+
+      - name: Run Android unit-test and lint tasks
+        run: |
+          cd android
+          ./gradlew testDebugUnitTest lintDebug --no-daemon --stacktrace
 
       - name: Print Debug Keystore SHA-1 & SHA-256 for Firebase Registration
         run: |

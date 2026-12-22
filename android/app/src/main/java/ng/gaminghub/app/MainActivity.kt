@@ -1,7 +1,11 @@
 package ng.gaminghub.app
 
+import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.webkit.WebSettings
@@ -9,6 +13,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.app.ActivityCompat
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -20,7 +25,6 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.launch
 import ng.gaminghub.app.broadcaster.GamingHubBridge
 import ng.gaminghub.app.broadcaster.ScreenCaptureService
-import ng.gaminghub.app.observer.AIMatchObserverService
 import org.json.JSONObject
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
@@ -40,6 +44,49 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val isSignInInProgress = AtomicBoolean(false)
 
+    /**
+     * Request audio-capture permission before MediaProjection when the player opted in.
+     * If permission is denied, continue with video-only broadcast rather than failing the stream.
+     */
+    fun requestBroadcastStart() {
+        val options = GamingHubBridge.pendingBroadcastOptions
+        val wantsInternalAudio = options?.optBoolean("captureInternalAudio", true) ?: false
+        if (wantsInternalAudio &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                GamingHubBridge.REQUEST_RECORD_AUDIO
+            )
+        } else {
+            launchScreenCaptureConsent()
+        }
+    }
+
+    private fun launchScreenCaptureConsent() {
+        val projectionManager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+        startActivityForResult(projectionManager.createScreenCaptureIntent(), GamingHubBridge.REQUEST_MEDIA_PROJECTION)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != GamingHubBridge.REQUEST_RECORD_AUDIO) return
+
+        if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
+            GamingHubBridge.pendingBroadcastOptions?.put("captureInternalAudio", false)
+            dispatchNativeEvent(
+                "gaminghub:native_broadcast_audio_unavailable",
+                JSONObject().put("reason", "RECORD_AUDIO permission was not granted; continuing with video only.")
+            )
+        }
+        launchScreenCaptureConsent()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -48,10 +95,49 @@ class MainActivity : AppCompatActivity() {
             settings.domStorageEnabled = true
             settings.mediaPlaybackRequiresUserGesture = false
             settings.cacheMode = WebSettings.LOAD_DEFAULT
+
+            // Keep the bridge-enabled WebView isolated from local files and mixed content.
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            settings.javaScriptCanOpenWindowsAutomatically = false
+            settings.setSupportMultipleWindows(false)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                settings.safeBrowsingEnabled = true
+            }
             webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: android.webkit.WebResourceRequest
+                ): Boolean {
+                    val target = request.url
+                    val configured = BuildConfig.WEB_APP_URL.trim()
+                    val trusted = runCatching { android.net.Uri.parse(configured) }.getOrNull()
+                    val sameTrustedOrigin =
+                        target.scheme.equals("https", ignoreCase = true) &&
+                        trusted?.scheme.equals("https", ignoreCase = true) &&
+                        target.host.equals(trusted?.host, ignoreCase = true) &&
+                        target.port == (trusted?.port ?: -1)
+
+                    if (sameTrustedOrigin) return false
+
+                    // Native JavaScript bridges must never follow the WebView to an
+                    // untrusted origin. Open ordinary external HTTPS links outside
+                    // the bridge-enabled WebView; block other schemes.
+                    if (request.isForMainFrame && target.scheme.equals("https", ignoreCase = true)) {
+                        runCatching {
+                            startActivity(Intent(Intent.ACTION_VIEW, target))
+                        }.onFailure { error ->
+                            Log.w(TAG, "Unable to open external HTTPS link", error)
+                        }
+                    }
+                    return true
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    Log.d(TAG, "[WebView] onPageFinished: $url")
+                    val pageHost = url?.let { Uri.parse(it).host } ?: "unknown"
+                    Log.d(TAG, "[WebView] onPageFinished host=$pageHost")
                 }
             }
         }
@@ -61,19 +147,44 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(AndroidBridge(this), "AndroidBridge")
         webView.addJavascriptInterface(GamingHubBridge(this), "GamingHubAndroidBridge")
 
-        // Connect AI Match Observer native event listener to WebView
-        AIMatchObserverService.eventListener = { event, payload ->
-            dispatchObserverEvent(event, payload)
+        ScreenCaptureService.eventListener = { event, payload ->
+            when (event) {
+                "gaminghub:native_broadcast_started" -> {
+                    GamingHubBridge.isBroadcasting = true
+                }
+                "gaminghub:native_broadcast_denied",
+                "gaminghub:native_broadcast_stopped" -> {
+                    GamingHubBridge.isBroadcasting = false
+                    GamingHubBridge.pendingBroadcastOptions = null
+                }
+            }
+            dispatchNativeEvent(event, payload)
         }
 
         // Load the Gaming Hub web app
-        webView.loadUrl("https://ais-dev-r3pz3vsqrgvcuj3brgk6ae-193674771200.europe-west2.run.app")
+        val webAppUrl = BuildConfig.WEB_APP_URL.trim()
+        if (webAppUrl.isEmpty()) {
+            webView.loadData(
+                "<html><body style='font-family:sans-serif;background:#07090E;color:#fff;padding:24px'>" +
+                    "<h2>Gaming Hub is not configured</h2>" +
+                    "<p>Build the Android app with the GAMING_HUB_WEB_URL Gradle property set to the deployed HTTPS web-app URL.</p>" +
+                    "</body></html>",
+                "text/html",
+                "UTF-8"
+            )
+        } else {
+            val parsedUrl = android.net.Uri.parse(webAppUrl)
+            require(parsedUrl.scheme == "https" && !parsedUrl.host.isNullOrBlank()) {
+                "GAMING_HUB_WEB_URL must be a valid HTTPS URL."
+            }
+            webView.loadUrl(webAppUrl)
+        }
     }
 
     /**
-     * Dispatches observer telemetry and state events to WebView.
+     * Dispatches native feature events to the trusted WebView.
      */
-    fun dispatchObserverEvent(event: String, payload: JSONObject) {
+    fun dispatchNativeEvent(event: String, payload: JSONObject) {
         webView.post {
             val script = "(function() { window.dispatchEvent(new CustomEvent('$event', { detail: $payload })); })();"
             webView.evaluateJavascript(script, null)
@@ -211,12 +322,6 @@ class MainActivity : AppCompatActivity() {
                 }
                 ContextCompat.startForegroundService(this, serviceIntent)
 
-                webView.post {
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_started', { detail: { active: true } }));",
-                        null
-                    )
-                }
             } else {
                 GamingHubBridge.pendingBroadcastOptions = null
                 webView.post {
@@ -228,50 +333,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // 2. Dedicated Local On-Device AI Match Observer
-        if (requestCode == GamingHubBridge.REQUEST_MEDIA_OBSERVER) {
-            if (resultCode == Activity.RESULT_OK && data != null) {
-                val options = GamingHubBridge.pendingObserverOptions
-                val serviceIntent = Intent(this, AIMatchObserverService::class.java).apply {
-                    action = AIMatchObserverService.ACTION_START
-                    putExtra(AIMatchObserverService.EXTRA_RESULT_CODE, resultCode)
-                    putExtra(AIMatchObserverService.EXTRA_RESULT_DATA, data)
-                    putExtra(AIMatchObserverService.EXTRA_OPPORTUNITY_ID, options?.optString("opportunityId"))
-                    putExtra(AIMatchObserverService.EXTRA_GAME_ID, options?.optString("gameId"))
-                    putExtra(AIMatchObserverService.EXTRA_GAME_TITLE, options?.optString("gameTitle", "Mobile Game"))
-                    putExtra(AIMatchObserverService.EXTRA_PACKAGE_ID, options?.optString("packageId"))
-                    putExtra(AIMatchObserverService.EXTRA_TARGET_FPS, options?.optInt("targetFps", 1) ?: 1)
-                }
-                ContextCompat.startForegroundService(this, serviceIntent)
 
-                webView.post {
-                    val detail = JSONObject().apply {
-                        put("active", true)
-                        put("opportunityId", options?.optString("opportunityId") ?: "")
-                        put("gameTitle", options?.optString("gameTitle", "Mobile Game"))
-                    }
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('gaminghub:native_observer_started', { detail: $detail }));",
-                        null
-                    )
-                }
-            } else {
-                GamingHubBridge.pendingObserverOptions = null
-                webView.post {
-                    val detail = JSONObject().apply {
-                        put("error", "MediaProjection observation permission was denied by user")
-                    }
-                    webView.evaluateJavascript(
-                        "window.dispatchEvent(new CustomEvent('gaminghub:native_observer_denied', { detail: $detail }));",
-                        null
-                    )
-                }
-            }
-        }
     }
 
     override fun onDestroy() {
-        AIMatchObserverService.eventListener = null
+        ScreenCaptureService.eventListener = null
         webView.destroy()
         super.onDestroy()
     }

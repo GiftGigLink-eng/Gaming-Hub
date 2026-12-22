@@ -4,11 +4,6 @@ import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import {
   firestoreRepo,
-  DuplicateReferenceError,
-  InsufficientBalanceError,
-  ActiveSessionExistsError,
-  InvalidTransitionError,
-  NoOpportunityAvailableError,
   RoomNotFoundError,
   RoomEndedError,
   UnauthorizedHostActionError,
@@ -23,20 +18,17 @@ import {
   InviteExpiredError,
   InviteUsageLimitExceededError,
   MalformedCursorError,
-  UnauthorizedOpportunityActionError,
   ensureFirestoreService,
 } from './src/server/firestoreRepository.js';
-import { paystackService } from './src/server/paystackService.js';
 import { gamesCatalogService } from './src/server/gamesCatalog.js';
 import {
   authenticateFirebaseUser,
   AuthenticatedRequest,
   verifyFirebaseIdToken,
 } from './src/server/firebaseAdmin.js';
-import { authenticateDualAuth, authenticateDualAuthStrict } from './src/server/auth/authMiddleware.js';
-import { legacySessionStartHandler } from './src/server/legacySession.js';
+import { authenticateDualAuth, authenticateDualAuthStrict, verifyDualToken } from './src/server/auth/authMiddleware.js';
 import { livekitService, LiveKitCredentialsMissingError, UnauthorizedStreamHostError } from './src/server/livekitService.js';
-import { PrivateRoomPreview } from './src/types.js';
+import { PrivateRoomPreview, SupportedGame } from './src/types.js';
 import {
   handleRegister,
   handleLinkCredentials,
@@ -194,12 +186,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Body parsing with raw text capture for Paystack webhook signature verification
-app.use(express.json({
-  verify: (req: any, _res, buf) => {
-    req.rawBody = buf.toString();
-  }
-}));
+// Standard JSON parsing. No payment webhook signature handling is needed in free-to-play V1.
+app.use(express.json());
 
 // API Routes
 
@@ -208,34 +196,25 @@ app.get('/api/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', service: 'Gaming Hub Backend', time: new Date().toISOString() });
 });
 
-// Stage 3 Firebase Admin, Firestore & Match Opportunities Engine Status
+// Free-to-play V1 and authentication status
 app.get('/api/auth/status', (_req: Request, res: Response) => {
   res.json({
     success: true,
-    stage: 'Stage 3: Replace Hourly Sessions with Match Opportunities (₦100/Match)',
-    coreBusinessRule: '₦100 purchases one opportunity to play one normal match in a selected game, regardless of match duration. Not an hourly subscription or wager.',
+    stage: 'V1: Free-to-play',
+    monetization: 'free-to-play',
+    coreBusinessRule: 'Players can browse and launch supported games without a wallet, deposit, paid pass or entry fee.',
+    walletRequired: false,
+    paidMatchPassesEnabled: false,
+    paymentProcessingEnabled: false,
     projectId: 'gen-lang-client-0739137370',
     adminSdkInitialized: true,
     tokenVerificationRequired: true,
     persistenceType: 'Cloud Firestore (Database: ai-studio-8778ddbf-41a9-4f4f-9a96-7d6596b15a09)',
     atomicTransactionsEnforced: true,
-    idempotentPaymentProcessing: true,
-    idempotentMatchPurchase: true,
-    multiGameSimultaneousOpportunities: true,
-    noSecondaryDebitOnLaunch: true,
     authHeaderScheme: 'Bearer <Firebase_ID_Token>',
     antiImpersonationEnforced: true,
     zeroTrustProtectedEndpoints: [
       'GET /api/auth/user',
-      'GET /api/wallet',
-      'GET /api/transactions',
-      'POST /api/paystack/initialize',
-      'POST /api/paystack/verify',
-      'POST /api/opportunities/purchase',
-      'GET /api/opportunities',
-      'POST /api/opportunities/launch',
-      'POST /api/opportunities/refund',
-      'POST /api/opportunities/complete',
       'POST /api/games/custom',
       'POST /api/games/launch',
       'GET /api/games/recent',
@@ -275,360 +254,38 @@ app.get('/api/auth/user', authenticateDualAuthStrict, async (req: AuthenticatedR
   try {
     const userId = req.user!.uid;
     let user: any = null;
-    let wallet: any = null;
-
-    // 1. If Gaming Hub independent account or running in test harness, check authRepo first
     if (req.user?.authProvider === 'gaminghub' || process.env.NODE_ENV === 'test') {
       user = await authRepo.getUserProfile(userId);
-      if (user) {
-        wallet = await authRepo.ensureUserWallet(userId);
-      }
     }
-
-    // 2. If not yet resolved, query Firestore
-    if (!user || !wallet) {
-      try {
-        if (!user) {
-          user = await firestoreRepo.getUser(userId);
-        }
-        if (!user) {
-          user = await authRepo.getUserProfile(userId);
-        }
-        if (!user) {
-          const emailPrefix = req.user!.email ? req.user!.email.split('@')[0] : null;
-          user = {
-            id: userId,
-            phoneNumber: req.user!.phoneNumber || (req.user!.email || '+2348000000000'),
-            displayName: emailPrefix || `Gamer_${userId.slice(-4)}`,
-            role: 'user',
-            createdAt: new Date().toISOString()
-          };
-          await firestoreRepo.upsertUser(user).catch(() => {});
-        }
-        if (!wallet) {
-          wallet = await firestoreRepo.getWallet(userId).catch(() => null);
-        }
-        if (!wallet) {
-          wallet = await authRepo.ensureUserWallet(userId);
-        }
-      } catch {
-        // Resilient fallback to authRepo
-        if (!user) {
-          user = await authRepo.getUserProfile(userId);
-        }
-        if (!user) {
-          user = {
-            id: userId,
-            phoneNumber: req.user!.phoneNumber || (req.user!.email || '+2348000000000'),
-            displayName: req.user!.email?.split('@')[0] || `Gamer_${userId.slice(-4)}`,
-            role: 'user',
-            createdAt: new Date().toISOString(),
-          };
-        }
-        if (!wallet) {
-          wallet = await authRepo.ensureUserWallet(userId);
-        }
-      }
+    if (!user) user = await firestoreRepo.getUser(userId);
+    if (!user) user = await authRepo.getUserProfile(userId);
+    if (!user) {
+      const emailPrefix = req.user!.email ? req.user!.email.split('@')[0] : null;
+      user = {
+        id: userId,
+        phoneNumber: req.user!.phoneNumber || (req.user!.email || ''),
+        displayName: emailPrefix || ('Gamer_' + userId.slice(-4)),
+        role: 'user',
+        createdAt: new Date().toISOString(),
+      };
+      await firestoreRepo.upsertUser(user);
     }
-
-    res.json({ success: true, user, wallet });
+    res.json({ success: true, user, monetization: 'free-to-play' });
   } catch {
-    return res.status(500).json({
-      success: false,
-      error: 'Unable to load the account profile right now. Please try again.',
-      code: 'PROFILE_UNAVAILABLE',
-    });
+    return res.status(503).json({ success: false, error: 'Unable to load the account profile right now. Please try again.', code: 'PROFILE_UNAVAILABLE' });
   }
 });
 
-// Wallet Balance (Protected)
-app.get('/api/wallet', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const wallet = await firestoreRepo.getWallet(userId);
-    res.json({ success: true, wallet });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
+// V1 monetization is disabled. Legacy wallet, payment and match-pass endpoints fail closed.
+const monetizationDisabled = (_req: Request, res: Response) => res.status(410).json({
+  success: false,
+  error: 'Gaming Hub V1 is free-to-play. Wallet funding, payments and paid match passes are not available.',
+  code: 'MONETIZATION_DISABLED',
 });
+app.all(['/api/wallet', '/api/transactions', '/api/paystack/config', '/api/paystack/initialize', '/api/paystack/verify', '/api/paystack/webhook', '/api/opportunities', '/api/opportunities/purchase', '/api/opportunities/launch', '/api/opportunities/refund', '/api/opportunities/complete'], monetizationDisabled);
 
-// Transactions Ledger (Protected)
-app.get('/api/transactions', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const transactions = await firestoreRepo.getTransactions(userId);
-    res.json({ success: true, transactions });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Paystack: Public Configuration Status (Never exposes secret key)
-app.get('/api/paystack/config', (_req: Request, res: Response) => {
-  res.json({
-    configured: paystackService.isConfigured(),
-    publicKey: paystackService.getPublicKey(),
-    testMode: true,
-  });
-});
-
-// Paystack: Initialize Payment (Protected)
-app.post('/api/paystack/initialize', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { email, amount, phoneNumber } = req.body;
-    if (!amount) {
-      return res.status(400).json({ success: false, error: 'Missing amount' });
-    }
-
-    const initData = await paystackService.initializePayment({
-      userId,
-      email: email || `${userId}@gaminghub.ng`,
-      amount: Number(amount),
-      phoneNumber: phoneNumber || req.user!.phoneNumber,
-    });
-
-    if (!initData.success) {
-      const statusCode = initData.code === 'PAYSTACK_TEST_CONFIG_REQUIRED' ? 503 : 400;
-      return res.status(statusCode).json(initData);
-    }
-
-    res.json(initData);
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message || 'Payment initialization failed' });
-  }
-});
-
-// Paystack: Server-Side Payment Verification (Protected - Credits verified UID)
-app.post('/api/paystack/verify', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { reference } = req.body;
-    if (!reference) {
-      return res.status(400).json({ success: false, error: 'Reference is required' });
-    }
-
-    const verificationResult = await paystackService.verifyPayment(reference, userId);
-    res.json(verificationResult);
-  } catch (err: any) {
-    if (err instanceof DuplicateReferenceError) {
-      return res.status(409).json({ success: false, error: err.message, code: 'DUPLICATE_PAYMENT' });
-    }
-    res.status(400).json({ success: false, error: err.message || 'Verification failed' });
-  }
-});
-
-// Paystack: Webhook Handler (Verified by HMAC signature, not user token)
-app.post('/api/paystack/webhook', async (req: any, res: Response) => {
-  try {
-    const signature = req.headers['x-paystack-signature'] as string | undefined;
-    const rawBody = req.rawBody || JSON.stringify(req.body);
-    const result = await paystackService.handleWebhook(rawBody, signature);
-    res.json(result);
-  } catch (err: any) {
-    res.status(400).json({ success: false, error: err.message || 'Webhook processing failed' });
-  }
-});
-
-// --- STAGE 3: MATCH OPPORTUNITIES ENGINE (₦100/MATCH) ---
-
-// Purchase Match Opportunity (Atomic ₦100 deduction & persistent opportunity creation)
-app.post('/api/opportunities/purchase', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { gameId, gameTitle, idempotencyKey } = req.body;
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
-    }
-
-    const result = await firestoreRepo.purchaseOpportunity(userId, gameId, idempotencyKey, gameTitle);
-    res.json({
-      success: true,
-      opportunity: result.opportunity,
-      wallet: result.wallet,
-      transaction: result.transaction,
-      alreadyProcessed: result.alreadyProcessed,
-      message: result.alreadyProcessed
-        ? `Idempotent request: Opportunity '${result.opportunity.id}' was already purchased.`
-        : `₦100 deducted. One normal match opportunity purchased for ${result.opportunity.gameTitle}!`,
-    });
-  } catch (err: any) {
-    if (err instanceof InsufficientBalanceError) {
-      return res.status(402).json({
-        success: false,
-        error: err.message,
-        code: 'INSUFFICIENT_BALANCE',
-        requiredAmount: 100,
-      });
-    }
-    res.status(500).json({ success: false, error: err.message || 'Failed to purchase match opportunity' });
-  }
-});
-
-// List Match Opportunities for Authenticated User
-app.get('/api/opportunities', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const status = req.query.status as any;
-    const opportunities = await firestoreRepo.getOpportunities(userId, status);
-    res.json({ success: true, count: opportunities.length, opportunities });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Launch Match Opportunity
-app.post('/api/opportunities/launch', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { gameId, opportunityId } = req.body;
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
-    }
-
-    const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId, opportunityId);
-    if (!authResult.authorized) {
-      const isOwnerMismatch = Boolean(authResult.error && authResult.error.includes('belongs to another gamer'));
-      return res.status(isOwnerMismatch ? 403 : 400).json({
-        ...authResult,
-        success: false,
-        code: isOwnerMismatch ? 'FORBIDDEN_RESOURCE_OWNER' : 'LAUNCH_DENIED',
-        error: isOwnerMismatch ? 'Forbidden: You do not own this match opportunity.' : authResult.error,
-      });
-    }
-    res.json(authResult);
-  } catch (err: any) {
-    if (err instanceof UnauthorizedOpportunityActionError || (err.message && err.message.includes('belongs to another gamer'))) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden: You do not own this match opportunity.',
-        code: 'FORBIDDEN_RESOURCE_OWNER',
-      });
-    }
-    res.status(500).json({ success: false, error: 'Failed to launch opportunity' });
-  }
-});
-
-// Cancel / Refund Match Opportunity before launch (Restores ₦100)
-app.post('/api/opportunities/refund', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { opportunityId, reason } = req.body;
-    if (!opportunityId) {
-      return res.status(400).json({ success: false, error: 'opportunityId is required' });
-    }
-
-    const result = await firestoreRepo.refundOpportunity(userId, opportunityId, reason);
-    res.json({
-      success: true,
-      opportunity: result.opportunity,
-      wallet: result.wallet,
-      transaction: result.transaction,
-      alreadyRefunded: Boolean(result.alreadyRefunded),
-      message: result.alreadyRefunded
-        ? `Idempotent request: Match opportunity '${opportunityId}' was already refunded. No secondary credit issued.`
-        : 'Match opportunity cancelled before launch. ₦100 refunded to wallet.',
-    });
-  } catch (err: any) {
-    if (err instanceof UnauthorizedOpportunityActionError || (err.message && err.message.includes('belongs to another gamer'))) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden: You do not own this match opportunity.',
-        code: 'FORBIDDEN_RESOURCE_OWNER',
-      });
-    }
-    if (err instanceof InvalidTransitionError) {
-      return res.status(400).json({
-        success: false,
-        error: err.message,
-        code: 'INVALID_TRANSITION',
-      });
-    }
-    if (err.message && err.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: 'Match opportunity not found.',
-        code: 'OPPORTUNITY_NOT_FOUND',
-      });
-    }
-    res.status(500).json({ success: false, error: 'Failed to refund opportunity.' });
-  }
-});
-
-// Complete Match Opportunity (Conclude match after play)
-app.post('/api/opportunities/complete', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { opportunityId } = req.body;
-    if (!opportunityId) {
-      return res.status(400).json({ success: false, error: 'opportunityId is required' });
-    }
-
-    const opportunity = await firestoreRepo.completeOpportunity(userId, opportunityId);
-    res.json({
-      success: true,
-      opportunity,
-      message: `Match concluded. Opportunity '${opportunity.id}' marked completed.`,
-    });
-  } catch (err: any) {
-    if (err instanceof UnauthorizedOpportunityActionError || (err.message && err.message.includes('belongs to another gamer'))) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden: You do not own this match opportunity.',
-        code: 'FORBIDDEN_RESOURCE_OWNER',
-      });
-    }
-    if (err instanceof InvalidTransitionError) {
-      return res.status(400).json({
-        success: false,
-        error: err.message,
-        code: 'INVALID_TRANSITION',
-      });
-    }
-    if (err.message && err.message.includes('not found')) {
-      return res.status(404).json({
-        success: false,
-        error: 'Match opportunity not found.',
-        code: 'OPPORTUNITY_NOT_FOUND',
-      });
-    }
-    res.status(500).json({ success: false, error: 'Failed to complete opportunity.' });
-  }
-});
-
-// --- LEGACY SESSIONS (Permanently Retired in Stage 3 - Disabled for Safety) ---
-// Session: Start ₦100 1-Hour Session (Disabled: Cannot deduct funds or start sessions)
-app.post('/api/sessions/start', authenticateDualAuthStrict, legacySessionStartHandler);
-
-// Session: Get Active Session with Live Countdown (Protected)
-app.get('/api/sessions/active', authenticateDualAuth, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const session = await firestoreRepo.getActiveSession(userId);
-    res.json({ success: true, session });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// Session: End Session Early (Protected)
-app.post('/api/sessions/end', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const userId = req.user!.uid;
-    const { sessionId } = req.body;
-    if (!sessionId) {
-      return res.status(400).json({ success: false, error: 'sessionId is required' });
-    }
-    const terminated = await firestoreRepo.endSession(userId, sessionId);
-    if (!terminated) {
-      return res.status(404).json({ success: false, error: 'Active session not found or does not belong to authenticated user' });
-    }
-    res.json({ success: true, session: terminated });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
+// Legacy paid/hourly session endpoints are retired for free-to-play V1.
+app.all(['/api/sessions', '/api/sessions/*'], monetizationDisabled);
 // Universal Game Library Routes
 
 // Get all games with search and category filters (Public catalog + verified user custom games)
@@ -640,7 +297,7 @@ app.get('/api/games', async (req: Request, res: Response) => {
   if (authHeader && authHeader.startsWith('Bearer ')) {
     try {
       const token = authHeader.substring(7).trim();
-      const verified = await verifyFirebaseIdToken(token);
+      const verified = await verifyDualToken(token);
       userId = verified.uid;
     } catch {
       // If token is invalid or unprovided, catalog is served publicly without custom user data
@@ -650,17 +307,29 @@ app.get('/api/games', async (req: Request, res: Response) => {
   const query = req.query.query as string | undefined;
   const category = req.query.category as string | undefined;
 
-  const games = gamesCatalogService.getAllGames(userId, query, category);
-  res.json({ success: true, count: games.length, games });
+  try {
+    if (userId) {
+      const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+      gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+    }
+    const games = gamesCatalogService.getAllGames(userId, query, category);
+    res.json({ success: true, count: games.length, games });
+  } catch {
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to load the game catalog right now.',
+      code: 'GAME_CATALOG_UNAVAILABLE',
+    });
+  }
 });
 
 // Add custom game entry (Protected)
-app.post('/api/games/custom', authenticateDualAuthStrict, (req: AuthenticatedRequest, res: Response) => {
+app.post('/api/games/custom', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.uid;
+  const { name, packageId, category, description, iconUrl, bannerUrl } = req.body || {};
+  let newGame: SupportedGame;
   try {
-    const userId = req.user!.uid;
-    const { name, packageId, category, description, iconUrl, bannerUrl } = req.body;
-
-    const newGame = gamesCatalogService.addCustomGame(userId, {
+    newGame = gamesCatalogService.addCustomGame(userId, {
       name,
       packageId,
       category,
@@ -668,23 +337,45 @@ app.post('/api/games/custom', authenticateDualAuthStrict, (req: AuthenticatedReq
       iconUrl,
       bannerUrl,
     });
-
-    res.json({ success: true, game: newGame, message: `${newGame.name} added to universal library.` });
   } catch (err: any) {
-    res.status(400).json({ success: false, error: err.message || 'Failed to add custom game' });
+    return res.status(400).json({
+      success: false,
+      error: err.message || 'Custom game details are invalid.',
+      code: 'CUSTOM_GAME_VALIDATION_FAILED',
+    });
   }
+
+  try {
+    await firestoreRepo.saveCustomGame(userId, newGame);
+  } catch {
+    gamesCatalogService.removeCustomGame(userId, newGame.id);
+    return res.status(503).json({
+      success: false,
+      error: 'Unable to save this custom game right now.',
+      code: 'CUSTOM_GAME_SAVE_FAILED',
+    });
+  }
+
+  return res.status(201).json({
+    success: true,
+    game: newGame,
+    message: `${newGame.name} added to your library.`,
+  });
 });
 
-// Launch game with shared session authorization (Protected)
+// Free-to-play game launch authorization (Protected)
 app.post('/api/games/launch', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.uid;
-    const { gameId, opportunityId } = req.body;
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
+    const { gameId } = req.body || {};
+    if (typeof gameId !== 'string' || !gameId.trim()) {
+      return res.status(400).json({ success: false, error: 'A valid gameId is required.' });
     }
 
-    const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId, opportunityId);
+    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+
+    const authResult = await gamesCatalogService.authorizeGameLaunch(userId, gameId);
     if (!authResult.authorized) {
       return res.status(403).json(authResult);
     }
@@ -695,11 +386,9 @@ app.post('/api/games/launch', authenticateDualAuthStrict, async (req: Authentica
   }
 });
 
-// Get recently played games (Protected)
-app.get('/api/games/recent', authenticateDualAuth, (req: AuthenticatedRequest, res: Response) => {
-  const userId = req.user!.uid;
-  const games = gamesCatalogService.getRecentlyPlayed(userId);
-  res.json({ success: true, games });
+// Legacy compatibility read endpoint. Current clients keep recent games on-device to avoid database I/O.
+app.get('/api/games/recent', authenticateDualAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ success: true, games: [] });
 });
 
 // Android discovery & runtime technical explanation
@@ -728,20 +417,27 @@ app.post('/api/rooms', authenticateDualAuthStrict, async (req: AuthenticatedRequ
     const userId = req.user!.uid;
     const userProfile = await firestoreRepo.getUser(userId);
     const userName = userProfile?.displayName || 'Player';
-    const { gameId, gameTitle, title, visibility, pin, maxParticipants } = req.body;
+    const { gameId, title, visibility, pin, maxParticipants } = req.body || {};
 
-    if (!gameId) {
-      return res.status(400).json({ success: false, error: 'gameId is required' });
+    if (typeof gameId !== 'string' || !gameId.trim()) {
+      return res.status(400).json({ success: false, error: 'A supported game is required.', code: 'INVALID_GAME' });
     }
-    if (!title) {
-      return res.status(400).json({ success: false, error: 'title is required' });
+    if (typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ success: false, error: 'Room title is required.' });
+    }
+
+    const persistedCustomGames = await firestoreRepo.getCustomGames(userId);
+    gamesCatalogService.hydrateCustomGames(userId, persistedCustomGames);
+    const selectedGame = gamesCatalogService.getGameById(gameId);
+    if (!selectedGame || (selectedGame.isCustom && selectedGame.addedBy !== userId)) {
+      return res.status(400).json({ success: false, error: 'Select a game from your supported game library.', code: 'INVALID_GAME' });
     }
 
     const result = await firestoreRepo.createRoom(
       userId,
       userName,
       gameId,
-      gameTitle || gameId,
+      selectedGame.name,
       title,
       visibility || 'public',
       pin,
@@ -800,8 +496,13 @@ app.get('/api/rooms/:roomId', async (req: Request, res: Response) => {
       if (authHeader && authHeader.startsWith('Bearer ')) {
         const token = authHeader.split('Bearer ')[1]?.trim();
         if (token) {
-          const verified = await verifyFirebaseIdToken(token);
-          if (verified) callerUid = verified.uid;
+          try {
+            const verified = await verifyDualToken(token);
+            callerUid = verified.uid;
+          } catch {
+            // Invalid or expired optional credentials receive only the sanitized private-room preview.
+            callerUid = null;
+          }
         }
       }
 

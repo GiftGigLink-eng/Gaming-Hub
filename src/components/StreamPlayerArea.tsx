@@ -98,6 +98,26 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
   const audioElementRef = useRef<HTMLAudioElement>(null);
   const livekitRoomRef = useRef<Room | null>(null);
   const currentPublicationRef = useRef<RemoteTrackPublication | null>(null);
+  const isAndroidBroadcastingRef = useRef(false);
+  const isMountedRef = useRef(true);
+
+  // A host closing the room view must not leave Android screen capture running.
+  // Cleanup is best-effort because the WebView may be closing or losing network access.
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (!isAndroidBroadcastingRef.current) return;
+      isAndroidBroadcastingRef.current = false;
+      void nativeBroadcaster.stopNativeBroadcast().catch(() => {});
+      void authFetch(`/api/rooms/${encodeURIComponent(room.id)}/broadcast`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ isLive: false, streamUrl: null, protocol: 'webrtc' }),
+        keepalive: true,
+      }).catch(() => {});
+    };
+  }, [room.id]);
 
   const isHost = currentUser?.id === room.hostId;
   const directStreamLive = Boolean(room.stream?.isLive && room.stream?.streamUrl);
@@ -328,7 +348,21 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       });
 
       lkRoom.on(RoomEvent.Reconnected, () => {
-        setPlayerState(hasActiveVideoTrack ? 'playing' : 'waiting_host');
+        let activeVideoFound = false;
+        lkRoom.remoteParticipants.forEach((participant: RemoteParticipant) => {
+          participant.trackPublications.forEach((publication: RemoteTrackPublication) => {
+            if (publication.track?.kind === Track.Kind.Video) {
+              activeVideoFound = true;
+              if (videoElementRef.current) {
+                publication.track.attach(videoElementRef.current);
+                currentPublicationRef.current = publication;
+                applyQuality(publication, selectedQuality);
+              }
+            }
+          });
+        });
+        setHasActiveVideoTrack(activeVideoFound);
+        setPlayerState(activeVideoFound ? 'playing' : 'waiting_host');
       });
 
       lkRoom.on(RoomEvent.Disconnected, () => {
@@ -406,6 +440,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
     setIsStartingAndroidBroadcast(true);
     setAndroidBroadcastError(null);
     setAndroidBroadcastSuccess(null);
+    let nativeStarted = false;
 
     try {
       // 1. Request secure publisher token from server
@@ -418,6 +453,7 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (!tokenRes.ok || !tokenData.success) {
         throw new Error(tokenData.error || 'Failed to acquire host broadcasting token.');
       }
+      if (!isMountedRef.current) return;
 
       // 2. Request Android MediaProjection and start foreground capture
       const nativeResult = await nativeBroadcaster.startNativeBroadcast({
@@ -432,6 +468,13 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
       if (!nativeResult.success) {
         throw new Error(nativeResult.error || 'Android screen capture initiation failed.');
       }
+      nativeStarted = true;
+      isAndroidBroadcastingRef.current = true;
+      if (!isMountedRef.current) {
+        await nativeBroadcaster.stopNativeBroadcast().catch(() => {});
+        isAndroidBroadcastingRef.current = false;
+        return;
+      }
 
       // 3. Mark broadcast live in Firestore room state
       const broadcastRes = await authFetch(`/api/rooms/${room.id}/broadcast`, {
@@ -444,16 +487,35 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         }),
       });
       const broadcastData = await broadcastRes.json();
-      if (broadcastData.room && onRoomUpdated) {
+      if (!broadcastRes.ok || !broadcastData.success || !broadcastData.room) {
+        throw new Error(broadcastData.error || 'The room did not confirm the broadcast state.');
+      }
+      if (!isMountedRef.current) {
+        isAndroidBroadcastingRef.current = false;
+        await authFetch(`/api/rooms/${encodeURIComponent(room.id)}/broadcast`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isLive: false, streamUrl: null, protocol: 'webrtc' }),
+        }).catch(() => {});
+        return;
+      }
+      if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
 
       setIsAndroidBroadcasting(true);
-      setAndroidBroadcastSuccess('Android gameplay broadcast active. Foreground service running.');
+      setAndroidBroadcastSuccess(nativeResult.message || 'Android gameplay broadcast active. Foreground service running.');
     } catch (err: any) {
-      setAndroidBroadcastError(err.message || 'Error starting Android gameplay broadcast.');
+      if (nativeStarted) {
+        await nativeBroadcaster.stopNativeBroadcast().catch(() => {});
+      }
+      isAndroidBroadcastingRef.current = false;
+      if (isMountedRef.current) {
+        setIsAndroidBroadcasting(false);
+        setAndroidBroadcastError(err.message || 'Error starting Android gameplay broadcast.');
+      }
     } finally {
-      setIsStartingAndroidBroadcast(false);
+      if (isMountedRef.current) setIsStartingAndroidBroadcast(false);
     }
   };
 
@@ -462,7 +524,10 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
     setIsStartingAndroidBroadcast(true);
     setAndroidBroadcastError(null);
     try {
-      await nativeBroadcaster.stopNativeBroadcast();
+      const stopResult = await nativeBroadcaster.stopNativeBroadcast();
+      if (!stopResult.success) {
+        throw new Error(stopResult.error || 'Android did not confirm broadcast shutdown.');
+      }
       const broadcastRes = await authFetch(`/api/rooms/${room.id}/broadcast`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -473,15 +538,22 @@ export const StreamPlayerArea: React.FC<StreamPlayerAreaProps> = ({
         }),
       });
       const broadcastData = await broadcastRes.json();
-      if (broadcastData.room && onRoomUpdated) {
+      if (!broadcastRes.ok || !broadcastData.success || !broadcastData.room) {
+        throw new Error(broadcastData.error || 'The room did not confirm that broadcasting stopped.');
+      }
+      isAndroidBroadcastingRef.current = false;
+      if (!isMountedRef.current) return;
+      if (onRoomUpdated) {
         onRoomUpdated(broadcastData.room);
       }
       setIsAndroidBroadcasting(false);
       setAndroidBroadcastSuccess('Broadcast stopped and MediaProjection resources released.');
     } catch (err: any) {
-      setAndroidBroadcastError(err.message || 'Error stopping Android broadcast.');
+      if (isMountedRef.current) {
+        setAndroidBroadcastError(err.message || 'Error stopping Android broadcast.');
+      }
     } finally {
-      setIsStartingAndroidBroadcast(false);
+      if (isMountedRef.current) setIsStartingAndroidBroadcast(false);
     }
   };
 

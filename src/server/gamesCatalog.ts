@@ -1,5 +1,4 @@
 import { GameCategory, SupportedGame, LaunchAuthorizationResponse } from '../types.js';
-import { firestoreRepo } from './firestoreRepository.js';
 
 export const INITIAL_GAMES_CATALOG: SupportedGame[] = [
   {
@@ -147,7 +146,6 @@ export const INITIAL_GAMES_CATALOG: SupportedGame[] = [
 class GamesCatalogService {
   private games: Map<string, SupportedGame> = new Map();
   private userCustomGames: Map<string, SupportedGame[]> = new Map();
-  private recentlyPlayed: Map<string, string[]> = new Map(); // userId -> gameIds[]
 
   constructor() {
     INITIAL_GAMES_CATALOG.forEach((g) => this.games.set(g.id, { ...g }));
@@ -155,7 +153,7 @@ class GamesCatalogService {
 
   // Get all games with optional search filter and category
   public getAllGames(userId?: string, query?: string, category?: string): SupportedGame[] {
-    const list: SupportedGame[] = Array.from(this.games.values());
+    const list: SupportedGame[] = INITIAL_GAMES_CATALOG.map((game) => ({ ...game }));
 
     // Merge in user custom games
     if (userId && this.userCustomGames.has(userId)) {
@@ -192,13 +190,71 @@ class GamesCatalogService {
     return this.games.get(id) || null;
   }
 
+  // Hydrate owner-scoped custom games loaded from persistent storage.
+  public hydrateCustomGames(userId: string, customGames: SupportedGame[]): void {
+    if (!userId) return;
+    const ownedGames = customGames.filter((game) =>
+      game.isCustom === true && game.addedBy === userId && game.id.startsWith('custom_')
+    );
+    this.userCustomGames.set(userId, ownedGames);
+    ownedGames.forEach((game) => this.games.set(game.id, game));
+  }
+
+  public removeCustomGame(userId: string, gameId: string): void {
+    const ownedGames = this.userCustomGames.get(userId) || [];
+    this.userCustomGames.set(userId, ownedGames.filter((game) => game.id !== gameId));
+    const game = this.games.get(gameId);
+    if (game?.isCustom && game.addedBy === userId) this.games.delete(gameId);
+  }
+
   // Add custom game entry
   public addCustomGame(userId: string, input: Partial<SupportedGame>): SupportedGame {
-    if (!input.name || input.name.trim().length < 2) {
-      throw new Error('Game name is required (min 2 characters)');
+    if (typeof input.name !== 'string' || input.name.trim().length < 2 || input.name.trim().length > 60) {
+      throw new Error('Game name must be between 2 and 60 characters.');
     }
 
-    const packageId = (input.packageId || '').trim();
+    const allowedCategories: GameCategory[] = [
+      'Battle Royale',
+      'Shooter',
+      'MOBA',
+      'Sports & Racing',
+      'Action & RPG',
+      'Custom',
+    ];
+    if (input.category && !allowedCategories.includes(input.category)) {
+      throw new Error('Unsupported game category.');
+    }
+
+    if (input.description !== undefined && typeof input.description !== 'string') {
+      throw new Error('Game description must be text.');
+    }
+    const description = (input.description || 'User-added custom mobile game entry.').trim();
+    if (description.length > 300) {
+      throw new Error('Game description cannot exceed 300 characters.');
+    }
+
+    const validateOptionalHttpsUrl = (value: unknown, fieldName: string): string => {
+      if (value === undefined || value === null || value === '') return '';
+      if (typeof value !== 'string') {
+        throw new Error(`Game ${fieldName} URL must be text.`);
+      }
+      const candidate = value.trim();
+      if (!candidate) return '';
+      let parsed: URL;
+      try {
+        parsed = new URL(candidate);
+      } catch {
+        throw new Error(`Game ${fieldName} URL must be a valid HTTPS URL.`);
+      }
+      if (parsed.protocol !== 'https:') {
+        throw new Error(`Game ${fieldName} URL must be a valid HTTPS URL.`);
+      }
+      return candidate;
+    };
+    const iconUrl = validateOptionalHttpsUrl(input.iconUrl, 'icon');
+    const bannerUrl = validateOptionalHttpsUrl(input.bannerUrl, 'banner');
+
+    const packageId = (typeof input.packageId === 'string' ? input.packageId : '').trim();
     if (!packageId || !/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(packageId)) {
       throw new Error('Valid Android package name is required (e.g. com.developer.gamename)');
     }
@@ -209,9 +265,9 @@ class GamesCatalogService {
       name: input.name.trim(),
       packageId,
       category: input.category || 'Custom',
-      iconUrl: input.iconUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=150&auto=format&fit=crop&q=80',
-      bannerUrl: input.bannerUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop&q=80',
-      description: input.description || 'User-added custom mobile game entry.',
+      iconUrl: iconUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=150&auto=format&fit=crop&q=80',
+      bannerUrl: bannerUrl || 'https://images.unsplash.com/photo-1550745165-9bc0b252726f?w=800&auto=format&fit=crop&q=80',
+      description,
       launchMethod: 'android_intent',
       intentUri: `intent://#Intent;package=${packageId};action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end`,
       playStoreUrl: `https://play.google.com/store/apps/details?id=${packageId}`,
@@ -230,68 +286,28 @@ class GamesCatalogService {
     return newGame;
   }
 
-  // Stage 3 Match Opportunity Authorization: Launch uses an existing available opportunity without secondary debit
+  // Free-to-play authorization: signed-in players may launch catalog games.
+  // No wallet, payment, match pass, or opportunity record is required.
   public async authorizeGameLaunch(
     userId: string,
-    gameId: string,
-    opportunityId?: string
+    gameId: string
   ): Promise<LaunchAuthorizationResponse> {
     const game = this.getGameById(gameId);
-    if (!game) {
-      return {
-        authorized: false,
-        error: `Game ID '${gameId}' was not found in the universal library.`,
-      };
+    if (!game) return { authorized: false, error: `Game ID '${gameId}' was not found in the universal library.` };
+    if (game.isCustom && game.addedBy !== userId) {
+      return { authorized: false, error: 'This custom game is not available to this account.' };
     }
-
-    try {
-      // Server-authoritative match opportunity check & transition
-      const result = await firestoreRepo.launchOpportunity(userId, game.id, opportunityId);
-
-      // Record as recently played
-      this.recordRecentlyPlayed(userId, game.id);
-
-      return {
-        authorized: true,
-        gameId: game.id,
-        gameName: game.name,
-        opportunityId: result.opportunity.id,
-        opportunityStatus: result.opportunity.status,
-        launchMethod: game.launchMethod,
-        launchUri: game.intentUri,
-        fallbackUrl: game.playStoreUrl,
-        message: result.alreadyLaunched
-          ? `Resuming launched match for ${game.name}. Opportunity ID: ${result.opportunity.id}.`
-          : `Match opportunity authorized for ${game.name}! One normal match unlocked (Opportunity ID: ${result.opportunity.id}).`,
-      };
-    } catch (err: any) {
-      return {
-        authorized: false,
-        gameId: game.id,
-        gameName: game.name,
-        error: err.message || `No available ₦100 match opportunity for ${game.name}. Please purchase an opportunity to play.`,
-      };
-    }
+    return {
+      authorized: true,
+      gameId: game.id,
+      gameName: game.name,
+      launchMethod: game.launchMethod,
+      launchUri: game.intentUri,
+      fallbackUrl: game.playStoreUrl,
+      message: `Free play authorized for ${game.name}.`,
+    };
   }
 
-  // Record recently played
-  public recordRecentlyPlayed(userId: string, gameId: string) {
-    const list = this.recentlyPlayed.get(userId) || [];
-    const filtered = list.filter((id) => id !== gameId);
-    filtered.unshift(gameId);
-    this.recentlyPlayed.set(userId, filtered.slice(0, 5)); // Keep top 5
-  }
-
-  // Get recently played games for user
-  public getRecentlyPlayed(userId: string): SupportedGame[] {
-    const ids = this.recentlyPlayed.get(userId) || [];
-    const games: SupportedGame[] = [];
-    ids.forEach((id) => {
-      const g = this.getGameById(id);
-      if (g) games.push(g);
-    });
-    return games;
-  }
 }
 
 export const gamesCatalogService = new GamesCatalogService();

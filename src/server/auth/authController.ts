@@ -202,6 +202,7 @@ export async function handleRegister(req: Request, res: Response) {
     // Note: NEVER return passwordHash or refreshTokenHash
     return res.status(201).json({
       success: true,
+      monetization: 'free-to-play',
       user: {
         id: userId,
         email: normalizedEmail,
@@ -236,7 +237,7 @@ export async function handleRegister(req: Request, res: Response) {
  * - Verifies token with Firebase Admin Auth
  * - Identity (UID and Email) is derived exclusively from verified token claims (client-supplied IDs ignored)
  * - Prevents duplicate linking if credentials already exist
- * - Preserves existing Firebase UID, player record, wallet balance, and transaction history
+ * - Preserves the existing Firebase UID and player profile; legacy financial records are not modified
  */
 export async function handleLinkCredentials(req: Request, res: Response) {
   try {
@@ -473,7 +474,7 @@ export async function handleLinkCredentials(req: Request, res: Response) {
     }
 
 
-    // Ensure user profile & wallet exist for this verified UID
+    // Ensure the player profile exists for this verified UID
     let existingProfile = await authRepo.getUserProfile(tokenUid);
     if (!existingProfile) {
       existingProfile = await authRepo.ensureUserProfile({
@@ -521,6 +522,7 @@ export async function handleLinkCredentials(req: Request, res: Response) {
 
     return res.status(201).json({
       success: true,
+      monetization: 'free-to-play',
       message: 'Credentials successfully linked to existing Firebase account.',
       user: {
         id: tokenUid,
@@ -672,6 +674,7 @@ export async function handleLogin(req: Request, res: Response) {
 
     return res.json({
       success: true,
+      monetization: 'free-to-play',
       user: {
         id: cred.userId,
         email: normalizedCredEmail,
