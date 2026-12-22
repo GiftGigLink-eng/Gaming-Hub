@@ -1075,7 +1075,28 @@ export class FirestoreRepository {
     const cleanPin = inputPin.trim();
     if (!/^\\d{4,8}$/.test(cleanPin) || !storedHash) return false;
 
-    const parts = storedHash.split('
+    const parts = storedHash.split('$');
+    if (parts.length !== 7 || parts[0] !== 'scrypt') return false;
+    const [, version, NStr, rStr, pStr, saltHex, expectedKeyHex] = parts;
+    // Accept only the parameters emitted by hashPin; never trust stored work factors.
+    if (
+      version !== 'v1' ||
+      NStr !== '16384' ||
+      rStr !== '8' ||
+      pStr !== '1' ||
+      !/^[a-f0-9]{32}$/i.test(saltHex) ||
+      !/^[a-f0-9]{128}$/i.test(expectedKeyHex)
+    ) return false;
+    const salt = Buffer.from(saltHex, 'hex');
+    const combinedInput = cleanPin + ':' + pepper.trim();
+    const derivedKey = await new Promise<Buffer>((resolve, reject) => {
+      crypto.scrypt(combinedInput, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => {
+        if (err) reject(err);
+        else resolve(key);
+      });
+    });
+    const expectedKey = Buffer.from(expectedKeyHex, 'hex');
+    return expectedKey.length === derivedKey.length && crypto.timingSafeEqual(derivedKey, expectedKey);
   }
 
   // Cursor Helpers
