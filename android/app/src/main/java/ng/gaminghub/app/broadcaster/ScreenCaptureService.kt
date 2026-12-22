@@ -26,6 +26,7 @@ import io.livekit.android.room.track.VideoEncoding
 import io.livekit.android.room.participant.VideoTrackPublishDefaults
 import livekit.org.webrtc.audio.JavaAudioDeviceModule
 import io.livekit.android.room.Room
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +64,8 @@ class ScreenCaptureService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
     private var liveKitRoom: Room? = null
     private var screenAudioCapturer: ScreenAudioCapturer? = null
+    private var startJob: Job? = null
+    private var stopJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -83,6 +86,10 @@ class ScreenCaptureService : Service() {
     }
 
     private fun handleStart(intent: Intent) {
+        if (startJob?.isActive == true || stopJob?.isActive == true || liveKitRoom != null) {
+            reportBroadcastFailure("A broadcast is already starting, active, or stopping.")
+            return
+        }
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
         val captureAudio = intent.getBooleanExtra(EXTRA_CAPTURE_AUDIO, true)
         if (
@@ -133,13 +140,18 @@ class ScreenCaptureService : Service() {
         // the MediaProjection itself. Reusing the same resultData for a second
         // getMediaProjection() call is rejected on Android 14+.
         // Initialize LiveKit room & publishing
-        serviceScope.launch {
+        startJob = serviceScope.launch {
             try {
                 connectAndPublish(serverUrl, token, quality, captureAudio, resultData)
+            } catch (e: CancellationException) {
+                Log.i(TAG, "Broadcast startup cancelled.")
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Error connecting LiveKit room: ${e.message}", e)
                 reportBroadcastFailure(e.message ?: "Unable to connect and publish to LiveKit.")
                 stopSelf()
+            } finally {
+                startJob = null
             }
         }
     }
@@ -231,7 +243,10 @@ class ScreenCaptureService : Service() {
     }
 
     private fun handleStop() {
-        serviceScope.launch {
+        if (stopJob?.isActive == true) return
+        startJob?.cancel()
+        startJob = null
+        stopJob = serviceScope.launch {
             var stopError: String? = null
             val room = liveKitRoom
 
@@ -310,6 +325,7 @@ class ScreenCaptureService : Service() {
 
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+            stopJob = null
         }
     }
 
