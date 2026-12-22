@@ -194,7 +194,7 @@ class AndroidKeystoreVault(private val context: Context) {
 class AndroidBridge(private val context: Context) {
 
     private val secureVault = AndroidKeystoreVault(context)
-    private val packageIdPattern = Regex("^[A-Za-z][A-Za-z0-9_]*(\\\\.[A-Za-z][A-Za-z0-9_]*)+$")
+    private val packageIdPattern = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")
 
     private fun isValidPackageId(packageId: String): Boolean =
         packageId.length in 3..255 && packageIdPattern.matches(packageId)
