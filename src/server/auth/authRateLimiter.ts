@@ -8,6 +8,7 @@ interface RateLimitRecord {
 export class AuthRateLimiter {
   private ipLimits = new Map<string, RateLimitRecord>();
   private failedLoginAttempts = new Map<string, RateLimitRecord>();
+  private failedRoomPinAttempts = new Map<string, RateLimitRecord>();
   private cleanupInterval: NodeJS.Timeout | null = null;
 
   constructor() {
@@ -24,6 +25,7 @@ export class AuthRateLimiter {
   public resetAll(): void {
     this.ipLimits.clear();
     this.failedLoginAttempts.clear();
+    this.failedRoomPinAttempts.clear();
   }
 
   private cleanup(): void {
@@ -36,6 +38,11 @@ export class AuthRateLimiter {
     for (const [key, record] of this.failedLoginAttempts.entries()) {
       if (record.resetTime <= now) {
         this.failedLoginAttempts.delete(key);
+      }
+    }
+    for (const [key, record] of this.failedRoomPinAttempts.entries()) {
+      if (record.resetTime <= now) {
+        this.failedRoomPinAttempts.delete(key);
       }
     }
   }
@@ -155,6 +162,61 @@ export class AuthRateLimiter {
     this.failedLoginAttempts.delete(key);
   }
 
+
+  /**
+   * Room PIN failures are scoped to the room, authenticated user, and
+   * Express-resolved client IP. Five failed attempts are allowed per 15 minutes.
+   */
+  public checkRoomPinAllowed(
+    roomId: string,
+    userId: string,
+    ip: string,
+    maxAttempts = 5,
+    windowMs = 15 * 60 * 1000
+  ): { allowed: boolean; remaining: number; retryAfterSeconds: number } {
+    const key = `room_pin:${roomId}:${userId}:${ip}`;
+    const now = Date.now();
+    const record = this.failedRoomPinAttempts.get(key);
+    if (!record || record.resetTime <= now) {
+      return { allowed: true, remaining: maxAttempts, retryAfterSeconds: 0 };
+    }
+    if (record.count >= maxAttempts) {
+      return {
+        allowed: false,
+        remaining: 0,
+        retryAfterSeconds: Math.max(1, Math.ceil((record.resetTime - now) / 1000)),
+      };
+    }
+    return { allowed: true, remaining: maxAttempts - record.count, retryAfterSeconds: 0 };
+  }
+
+  public recordFailedRoomPin(
+    roomId: string,
+    userId: string,
+    ip: string,
+    maxAttempts = 5,
+    windowMs = 15 * 60 * 1000
+  ): { allowed: boolean; retryAfterSeconds: number } {
+    const key = `room_pin:${roomId}:${userId}:${ip}`;
+    const now = Date.now();
+    let record = this.failedRoomPinAttempts.get(key);
+    if (!record || record.resetTime <= now) {
+      record = { count: 1, resetTime: now + windowMs };
+      this.failedRoomPinAttempts.set(key, record);
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+    record.count++;
+    return {
+      allowed: record.count < maxAttempts,
+      retryAfterSeconds: record.count >= maxAttempts
+        ? Math.max(1, Math.ceil((record.resetTime - now) / 1000))
+        : 0,
+    };
+  }
+
+  public resetRoomPinFailures(roomId: string, userId: string, ip: string): void {
+    this.failedRoomPinAttempts.delete(`room_pin:${roomId}:${userId}:${ip}`);
+  }
 
   /**
    * Express middleware for Login route (max 10 attempts per 15 min per IP)
