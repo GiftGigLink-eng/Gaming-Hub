@@ -1,5 +1,6 @@
 package ng.gaminghub.app.broadcaster
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -128,6 +129,11 @@ class ScreenCaptureService : Service() {
             return
         }
         val quality = intent.getStringExtra(EXTRA_QUALITY) ?: "auto"
+        if (resultCode != Activity.RESULT_OK) {
+            reportBroadcastFailure("Android screen-capture permission was not granted.")
+            stopSelf()
+            return
+        }
         if (resultData == null) {
             Log.e(TAG, "Result data is missing. User permission required.")
             reportBroadcastFailure("Android screen-capture permission data was missing.")
