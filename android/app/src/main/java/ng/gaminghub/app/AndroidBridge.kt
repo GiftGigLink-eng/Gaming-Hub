@@ -194,6 +194,10 @@ class AndroidKeystoreVault(private val context: Context) {
 class AndroidBridge(private val context: Context) {
 
     private val secureVault = AndroidKeystoreVault(context)
+    private val packageIdPattern = Regex("^[A-Za-z][A-Za-z0-9_]*(\\\\.[A-Za-z][A-Za-z0-9_]*)+$")
+
+    private fun isValidPackageId(packageId: String): Boolean =
+        packageId.length in 3..255 && packageIdPattern.matches(packageId)
 
     // =========================================================================
     // NATIVE ANDROID KEYSTORE SECURE STORAGE (Stage 3.2 Hardening & Verification)
@@ -275,6 +279,7 @@ class AndroidBridge(private val context: Context) {
      */
     @JavascriptInterface
     fun isPackageInstalled(packageId: String): Boolean {
+        if (!isValidPackageId(packageId)) return false
         return try {
             context.packageManager.getPackageInfo(packageId, 0)
             true
@@ -291,6 +296,7 @@ class AndroidBridge(private val context: Context) {
      */
     @JavascriptInterface
     fun launchPackage(packageId: String): Boolean {
+        if (!isValidPackageId(packageId)) return false
         return try {
             val launchIntent = context.packageManager.getLaunchIntentForPackage(packageId)
             if (launchIntent != null) {
@@ -299,7 +305,7 @@ class AndroidBridge(private val context: Context) {
                 true
             } else {
                 // Fallback to Google Play Store if not installed or unlaunchable
-                val playStoreIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageId"))
+                val playStoreIntent = Intent(Intent.ACTION_VIEW, Uri.Builder().scheme("market").authority("details").appendQueryParameter("id", packageId).build())
                 playStoreIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(playStoreIntent)
                 false
