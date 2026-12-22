@@ -359,6 +359,12 @@ export async function runAllTests() {
     assert.strictEqual(msgs.length, 1);
     assert.strictEqual(msgs[0].text, 'Drop at Pochinki!');
 
+    // Invalid and oversized client limits must be normalized at the repository boundary.
+    const invalidLimitMessages = await firestoreRepo.getMessages(room.id, hostId, Number.NaN);
+    assert.strictEqual(invalidLimitMessages.length, 1, 'NaN limits should safely use the default page size.');
+    const zeroLimitMessages = await firestoreRepo.getMessages(room.id, hostId, 0);
+    assert.strictEqual(zeroLimitMessages.length, 1, 'Zero limits should be clamped to a valid minimum.');
+
     // Rejects empty message
     let emptyRejected = false;
     try {
