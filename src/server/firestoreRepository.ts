@@ -1981,7 +1981,7 @@ export class FirestoreRepository {
     if (!roomId) throw new RoomValidationError('Room ID is required.');
     if (!userId) throw new RoomValidationError('User ID is required.');
 
-    // Enforce a bounded read even when callers pass NaN, Infinity, zero, or a huge value.
+    // Enforce a 1-100 message page even when callers pass NaN, Infinity, zero, or a huge value.
     const safeLimit = Number.isFinite(limitCount)
       ? Math.min(Math.max(Math.trunc(limitCount), 1), 100)
       : 50;
