@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -136,7 +137,8 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    Log.d(TAG, "[WebView] onPageFinished: $url")
+                    val pageHost = Uri.parse(url).host ?: "unknown"
+                    Log.d(TAG, "[WebView] onPageFinished host=$pageHost")
                 }
             }
         }
