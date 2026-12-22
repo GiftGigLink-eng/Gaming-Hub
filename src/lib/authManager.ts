@@ -630,6 +630,7 @@ export class AuthManager {
    * Helper to execute a single refresh attempt with a specified token
    */
   private async performRefreshWithToken(token: string): Promise<string | null> {
+    const previousStatus = this.status;
     try {
       const retryRes = await this.fetchFn(`${this.apiBaseUrl}/api/auth/refresh`, {
         method: 'POST',
@@ -638,9 +639,14 @@ export class AuthManager {
       });
       if (retryRes.ok) {
         const data = await retryRes.json();
-        if (data?.success && data.tokens?.accessToken) {
+        // A successful refresh must rotate both tokens. Never overwrite secure storage
+        // with an absent refresh token or broadcast an incomplete session.
+        if (data?.success && data.tokens?.accessToken && data.tokens?.refreshToken) {
           this.accessToken = data.tokens.accessToken;
-          this.accessTokenExpiresAt = Date.now() + (data.tokens.expiresIn || 900) * 1000;
+          const expiresInSeconds = typeof data.tokens.expiresIn === 'number' && data.tokens.expiresIn > 30
+            ? data.tokens.expiresIn - 30
+            : (data.tokens.expiresIn || 900);
+          this.accessTokenExpiresAt = Date.now() + expiresInSeconds * 1000;
           await this.secureStorage.setRefreshToken(data.tokens.refreshToken);
           this.status = 'authenticated';
           this.notifySubscribers();
@@ -656,7 +662,21 @@ export class AuthManager {
           return this.accessToken;
         }
       }
-    } catch {}
+
+      if (retryRes.status === 401) {
+        this.broadcastMessage({
+          type: 'AUTH_SESSION_REVOKED',
+          timestamp: Date.now(),
+        });
+        await this.clearLocalSession();
+        return null;
+      }
+    } catch {
+      // Keep the existing credentials intact when recovery fails transiently.
+    }
+
+    this.status = this.user ? 'authenticated' : previousStatus;
+    this.notifySubscribers();
     return null;
   }
 
