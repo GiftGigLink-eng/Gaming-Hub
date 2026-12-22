@@ -1073,7 +1073,7 @@ export class FirestoreRepository {
     }
     if (typeof inputPin !== 'string' || typeof storedHash !== 'string') return false;
     const cleanPin = inputPin.trim();
-    if (!/^\\d{4,8}$/.test(cleanPin) || !storedHash) return false;
+    if (!/^\d{4,8}$/.test(cleanPin) || !storedHash) return false;
 
     const parts = storedHash.split('$');
     if (parts.length !== 7 || parts[0] !== 'scrypt') return false;
