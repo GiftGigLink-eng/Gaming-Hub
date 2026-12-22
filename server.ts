@@ -572,12 +572,24 @@ app.post('/api/rooms/:roomId/pin/reset', authenticateDualAuthStrict, async (req:
 app.post('/api/rooms/:roomId/join', authenticateDualAuthStrict, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const userId = req.user!.uid;
+    const { roomId } = req.params;
+    const clientIp = authRateLimiter.getClientIp(req);
+    const pinLimit = authRateLimiter.checkRoomPinAllowed(roomId, userId, clientIp);
+    if (!pinLimit.allowed) {
+      res.setHeader('Retry-After', pinLimit.retryAfterSeconds.toString());
+      return res.status(429).json({
+        success: false,
+        error: 'Too many incorrect room PIN attempts. Please wait before trying again.',
+        code: 'ROOM_PIN_RATE_LIMIT_EXCEEDED',
+        retryAfter: pinLimit.retryAfterSeconds,
+      });
+    }
     const userProfile = await firestoreRepo.getUser(userId);
     const userName = userProfile?.displayName || 'Player';
-    const { roomId } = req.params;
     const { pin } = req.body;
 
     const room = await firestoreRepo.joinRoom(roomId, userId, userName, pin);
+    authRateLimiter.resetRoomPinFailures(roomId, userId, clientIp);
     const sanitizedRoom = { ...room };
     delete (sanitizedRoom as any).accessCodeHash;
 
@@ -590,6 +602,20 @@ app.post('/api/rooms/:roomId/join', authenticateDualAuthStrict, async (req: Auth
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
     if (err instanceof InvalidAccessCodeError) {
+      const failure = authRateLimiter.recordFailedRoomPin(
+        req.params.roomId,
+        req.user!.uid,
+        authRateLimiter.getClientIp(req)
+      );
+      if (!failure.allowed) {
+        res.setHeader('Retry-After', failure.retryAfterSeconds.toString());
+        return res.status(429).json({
+          success: false,
+          error: 'Too many incorrect room PIN attempts. Please wait before trying again.',
+          code: 'ROOM_PIN_RATE_LIMIT_EXCEEDED',
+          retryAfter: failure.retryAfterSeconds,
+        });
+      }
       return res.status(403).json({ success: false, error: err.message, code: 'INVALID_PIN' });
     }
     if (err instanceof RoomCapacityFullError) {
