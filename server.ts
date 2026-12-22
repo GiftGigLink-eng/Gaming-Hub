@@ -626,6 +626,9 @@ app.post('/api/rooms/:roomId/invitations', authenticateDualAuthStrict, async (re
     if (err instanceof RoomEndedError) {
       return res.status(400).json({ success: false, error: err.message, code: 'ROOM_ENDED' });
     }
+    if (err instanceof RoomValidationError) {
+      return res.status(400).json({ success: false, error: err.message, code: 'VALIDATION_ERROR' });
+    }
     return sendInternalServerError(res);
   }
 });
