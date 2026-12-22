@@ -1470,6 +1470,18 @@ export class FirestoreRepository {
   ): Promise<{ invitation: RoomInvitation; rawToken: string }> {
     if (!roomId) throw new RoomValidationError('Room ID is required.');
     if (!hostId) throw new RoomValidationError('Host ID is required.');
+    if (label !== undefined && typeof label !== 'string') {
+      throw new RoomValidationError('Invitation label must be text.');
+    }
+    if (maxUses !== undefined && maxUses !== null &&
+        (!Number.isSafeInteger(maxUses) || maxUses < 1)) {
+      throw new RoomValidationError('Invitation maximum uses must be a positive whole number.');
+    }
+    if (expiresInHours !== undefined && expiresInHours !== null &&
+        (!Number.isFinite(expiresInHours) || expiresInHours <= 0 ||
+         !Number.isFinite(Date.now() + expiresInHours * 3600 * 1000))) {
+      throw new RoomValidationError('Invitation expiry must be a valid positive number of hours.');
+    }
 
     const roomSnap = await this.db.collection('rooms').doc(roomId).get();
     if (!roomSnap.exists) throw new RoomNotFoundError(`Room '${roomId}' not found.`);
@@ -1494,15 +1506,11 @@ export class FirestoreRepository {
     const now = Date.now();
     const nowISO = new Date(now).toISOString();
 
-    let expiresAt: string | null = null;
-    if (expiresInHours && expiresInHours > 0) {
-      expiresAt = new Date(now + expiresInHours * 3600 * 1000).toISOString();
-    }
+    const expiresAt: string | null = expiresInHours == null
+      ? null
+      : new Date(now + expiresInHours * 3600 * 1000).toISOString();
 
-    let parsedMaxUses: number | null = null;
-    if (maxUses !== undefined && maxUses !== null && Number.isInteger(maxUses) && maxUses > 0) {
-      parsedMaxUses = maxUses;
-    }
+    const parsedMaxUses: number | null = maxUses ?? null;
 
     const invitation: RoomInvitation = {
       id: invId,
@@ -1543,6 +1551,7 @@ export class FirestoreRepository {
       .doc(roomId)
       .collection('invitations')
       .orderBy('createdAt', 'desc')
+      .limit(100)
       .get();
 
     const invites: RoomInvitation[] = [];
