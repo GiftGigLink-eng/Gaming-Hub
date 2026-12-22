@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
 
         if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
             GamingHubBridge.pendingBroadcastOptions?.put("captureInternalAudio", false)
-            dispatchObserverEvent(
+            dispatchNativeEvent(
                 "gaminghub:native_broadcast_audio_unavailable",
                 JSONObject().put("reason", "RECORD_AUDIO permission was not granted; continuing with video only.")
             )
@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
-                    val pageHost = Uri.parse(url).host ?: "unknown"
+                    val pageHost = url?.let { Uri.parse(it).host } ?: "unknown"
                     Log.d(TAG, "[WebView] onPageFinished host=$pageHost")
                 }
             }
