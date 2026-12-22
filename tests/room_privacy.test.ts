@@ -514,6 +514,33 @@ export async function runAllRoomPrivacyTests() {
         if (err instanceof InviteExpiredError) expiredCaught = true;
       }
       assert.strictEqual(expiredCaught, true, 'Expired invitation redemption must be rejected');
+
+      const malformedExpiryInvite = await firestoreRepo.createInvitation(
+        privateRoom.id,
+        hostId,
+        'Malformed Expiry Ticket',
+        5,
+        1
+      );
+      await (firestoreRepo as any).db
+        .collection('rooms')
+        .doc(privateRoom.id)
+        .collection('invitations')
+        .doc(malformedExpiryInvite.invitation.id)
+        .update({ expiresAt: 'not-a-valid-date' });
+
+      let malformedExpiryCaught = false;
+      try {
+        await firestoreRepo.redeemInvitation(
+          privateRoom.id,
+          malformedExpiryInvite.rawToken,
+          outsider,
+          'MalformedExpiryGamer'
+        );
+      } catch (err: any) {
+        if (err instanceof InviteExpiredError) malformedExpiryCaught = true;
+      }
+      assert.strictEqual(malformedExpiryCaught, true, 'Malformed invitation expiry must fail closed');
     });
 
     // -------------------------------------------------------------
