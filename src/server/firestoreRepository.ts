@@ -1981,6 +1981,11 @@ export class FirestoreRepository {
     if (!roomId) throw new RoomValidationError('Room ID is required.');
     if (!userId) throw new RoomValidationError('User ID is required.');
 
+    // Enforce a bounded read even when callers pass NaN, Infinity, zero, or a huge value.
+    const safeLimit = Number.isFinite(limitCount)
+      ? Math.min(Math.max(Math.trunc(limitCount), 1), 100)
+      : 50;
+
     const roomSnap = await this.db.collection('rooms').doc(roomId).get();
     if (!roomSnap.exists) {
       throw new RoomNotFoundError(`Room '${roomId}' not found.`);
@@ -2000,7 +2005,7 @@ export class FirestoreRepository {
       .doc(roomId)
       .collection('messages')
       .orderBy('createdAt', 'desc')
-      .limit(limitCount)
+      .limit(safeLimit)
       .get();
 
     const messages: ChatMessage[] = [];
