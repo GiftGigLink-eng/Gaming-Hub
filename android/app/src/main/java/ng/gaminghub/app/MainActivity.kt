@@ -44,6 +44,23 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private val isSignInInProgress = AtomicBoolean(false)
 
+    private fun isTrustedWebOrigin(target: Uri): Boolean {
+        val configured = BuildConfig.WEB_APP_URL.trim()
+        val trusted = runCatching { Uri.parse(configured) }.getOrNull()
+        return target.scheme.equals("https", ignoreCase = true) &&
+            trusted?.scheme.equals("https", ignoreCase = true) &&
+            target.host.equals(trusted?.host, ignoreCase = true) &&
+            target.port == (trusted?.port ?: -1)
+    }
+
+    private fun openExternalHttps(target: Uri) {
+        runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, target))
+        }.onFailure { error ->
+            Log.w(TAG, "Unable to open external HTTPS link", error)
+        }
+    }
+
     /**
      * Request audio-capture permission before MediaProjection when the player opted in.
      * If permission is denied, continue with video-only broadcast rather than failing the stream.
@@ -111,27 +128,35 @@ class MainActivity : AppCompatActivity() {
                     request: android.webkit.WebResourceRequest
                 ): Boolean {
                     val target = request.url
-                    val configured = BuildConfig.WEB_APP_URL.trim()
-                    val trusted = runCatching { android.net.Uri.parse(configured) }.getOrNull()
-                    val sameTrustedOrigin =
-                        target.scheme.equals("https", ignoreCase = true) &&
-                        trusted?.scheme.equals("https", ignoreCase = true) &&
-                        target.host.equals(trusted?.host, ignoreCase = true) &&
-                        target.port == (trusted?.port ?: -1)
-
-                    if (sameTrustedOrigin) return false
+                    if (isTrustedWebOrigin(target)) return false
 
                     // Native JavaScript bridges must never follow the WebView to an
                     // untrusted origin. Open ordinary external HTTPS links outside
                     // the bridge-enabled WebView; block other schemes.
                     if (request.isForMainFrame && target.scheme.equals("https", ignoreCase = true)) {
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, target))
-                        }.onFailure { error ->
-                            Log.w(TAG, "Unable to open external HTTPS link", error)
-                        }
+                        openExternalHttps(target)
                     }
                     return true
+                }
+
+                // Android does not call shouldOverrideUrlLoading for POST navigations.
+                // Re-check the committed top-level navigation here so a form POST cannot
+                // move the bridge-enabled WebView onto an untrusted origin.
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: android.graphics.Bitmap?
+                ) {
+                    super.onPageStarted(view, url, favicon)
+                    if (BuildConfig.WEB_APP_URL.isBlank()) return
+
+                    val target = runCatching { Uri.parse(url ?: "") }.getOrNull()
+                    if (target != null && isTrustedWebOrigin(target)) return
+
+                    view?.stopLoading()
+                    if (target?.scheme.equals("https", ignoreCase = true)) {
+                        target?.let { openExternalHttps(it) }
+                    }
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
