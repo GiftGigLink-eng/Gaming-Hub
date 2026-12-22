@@ -1479,7 +1479,8 @@ export class FirestoreRepository {
     }
     if (expiresInHours !== undefined && expiresInHours !== null &&
         (!Number.isFinite(expiresInHours) || expiresInHours <= 0 ||
-         !Number.isFinite(Date.now() + expiresInHours * 3600 * 1000))) {
+         !Number.isFinite(Date.now() + expiresInHours * 3600 * 1000) ||
+         Math.abs(Date.now() + expiresInHours * 3600 * 1000) > 8.64e15)) {
       throw new RoomValidationError('Invitation expiry must be a valid positive number of hours.');
     }
 
