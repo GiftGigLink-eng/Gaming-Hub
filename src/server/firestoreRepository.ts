@@ -1176,7 +1176,7 @@ export class FirestoreRepository {
         plaintextPin = clean;
       } else {
         // Auto-generate secure 6-digit PIN
-        plaintextPin = Math.floor(100000 + Math.random() * 900000).toString();
+        plaintextPin = crypto.randomInt(100000, 1000000).toString();
       }
       accessCodeHash = await FirestoreRepository.hashPin(plaintextPin);
     }
@@ -1251,7 +1251,7 @@ export class FirestoreRepository {
         throw new RoomValidationError('New PIN must be between 4 and 8 digits.');
       }
     } else {
-      generatedPin = Math.floor(100000 + Math.random() * 900000).toString();
+      generatedPin = crypto.randomInt(100000, 1000000).toString();
     }
 
     const newHash = await FirestoreRepository.hashPin(generatedPin);
