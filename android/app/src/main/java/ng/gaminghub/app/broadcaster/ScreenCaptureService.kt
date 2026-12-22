@@ -330,6 +330,12 @@ class ScreenCaptureService : Service() {
     }
 
     override fun onDestroy() {
+        // Cancel in-flight startup/stop coroutines before synchronous teardown. Otherwise
+        // a suspended connect/publish operation could resume against a room being released.
+        startJob?.cancel()
+        stopJob?.cancel()
+        serviceScope.cancel()
+
         val cleanupErrors = mutableListOf<String>()
         val room = liveKitRoom
 
@@ -384,7 +390,6 @@ class ScreenCaptureService : Service() {
             Log.e(TAG, "Failed to report broadcast cleanup result: ${e.message}", e)
         }
 
-        serviceScope.cancel()
         super.onDestroy()
     }
 
