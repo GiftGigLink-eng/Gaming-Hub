@@ -87,8 +87,15 @@ class ScreenCaptureService : Service() {
     }
 
     private fun handleStart(intent: Intent) {
-        if (startJob?.isActive == true || stopJob?.isActive == true || liveKitRoom != null) {
-            reportBroadcastFailure("A broadcast is already starting, active, or stopping.")
+        if (startJob?.isActive == true || liveKitRoom != null) {
+            // Ignore duplicate start intents without disturbing the existing broadcast
+            // or its pending permission sequence.
+            Log.w(TAG, "Ignoring duplicate broadcast start request.")
+            return
+        }
+        if (stopJob?.isActive == true) {
+            // A new request cannot start until the previous asynchronous stop completes.
+            reportBroadcastFailure("The previous broadcast is still stopping. Please try again.")
             return
         }
         val gameTitle = intent.getStringExtra(EXTRA_GAME_TITLE) ?: "Mobile Game"
@@ -260,10 +267,20 @@ class ScreenCaptureService : Service() {
     }
 
     private fun reportBroadcastFailure(message: String) {
-        eventListener?.invoke(
-            "gaminghub:native_broadcast_denied",
-            JSONObject().put("error", message)
-        )
+        // Clear startup state even if the Activity/WebView listener is no longer attached.
+        // handleStart ignores duplicate requests while a broadcast is active, so this
+        // failure path only resets the failed startup attempt.
+        GamingHubBridge.isBroadcasting = false
+        GamingHubBridge.pendingBroadcastOptions = null
+        GamingHubBridge.finishBroadcastStart()
+        try {
+            eventListener?.invoke(
+                "gaminghub:native_broadcast_denied",
+                JSONObject().put("error", message)
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to report broadcast startup failure.", e)
+        }
     }
 
     private fun handleStop() {
