@@ -22,7 +22,26 @@ class GamingHubBridge(private val activity: Activity) {
         @Volatile
         var isBroadcasting: Boolean = false
 
+        @Volatile
         var pendingBroadcastOptions: JSONObject? = null
+
+        private val broadcastStartLock = Any()
+        private var broadcastStartPending = false
+
+        fun beginBroadcastStart(): Boolean = synchronized(broadcastStartLock) {
+            if (isBroadcasting || broadcastStartPending) {
+                false
+            } else {
+                broadcastStartPending = true
+                true
+            }
+        }
+
+        fun finishBroadcastStart() {
+            synchronized(broadcastStartLock) {
+                broadcastStartPending = false
+            }
+        }
     }
 
     @JavascriptInterface
@@ -39,7 +58,11 @@ class GamingHubBridge(private val activity: Activity) {
         val result = JSONObject()
         try {
             val options = JSONObject(optionsJson)
-            isBroadcasting = false
+            if (!beginBroadcastStart()) {
+                result.put("success", false)
+                result.put("error", "A broadcast is already starting or active.")
+                return result.toString()
+            }
             pendingBroadcastOptions = options
 
             // Runtime RECORD_AUDIO permission must be granted before LiveKit can publish
@@ -51,6 +74,8 @@ class GamingHubBridge(private val activity: Activity) {
             result.put("success", true)
             result.put("message", "Requested broadcast permissions")
         } catch (e: Exception) {
+            finishBroadcastStart()
+            pendingBroadcastOptions = null
             result.put("success", false)
             result.put("error", e.message ?: "Failed to initiate screen broadcast")
         }
@@ -67,6 +92,7 @@ class GamingHubBridge(private val activity: Activity) {
             activity.startService(stopIntent)
             isBroadcasting = false
             pendingBroadcastOptions = null
+            finishBroadcastStart()
             result.put("success", true)
             result.put("message", "Broadcast stopped")
         } catch (e: Exception) {
