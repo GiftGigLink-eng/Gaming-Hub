@@ -204,6 +204,7 @@ class MainActivity : AppCompatActivity() {
                 "gaminghub:native_broadcast_stopped" -> {
                     GamingHubBridge.isBroadcasting = false
                     GamingHubBridge.pendingBroadcastOptions = null
+                    GamingHubBridge.finishBroadcastStart()
                 }
             }
             dispatchNativeEvent(event, payload)
