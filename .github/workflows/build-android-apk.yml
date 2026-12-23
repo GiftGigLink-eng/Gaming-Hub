@@ -108,6 +108,22 @@ jobs:
           chmod +x gradlew
           ./gradlew --version
 
+      - name: Validate deployed web app URL
+        env:
+          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+          from urllib.parse import urlparse
+
+          value = os.environ.get("GAMING_HUB_WEB_URL", "").strip()
+          parsed = urlparse(value)
+          if parsed.scheme != "https" or not parsed.hostname:
+              print("::error::A valid deployed HTTPS Gaming Hub URL is required. Set the workflow input web_app_url or repository variable GAMING_HUB_WEB_URL.")
+              sys.exit(1)
+          PY
+
       - name: Build Debug APK
         env:
           GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
