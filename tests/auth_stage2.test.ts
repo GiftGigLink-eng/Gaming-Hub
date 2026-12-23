@@ -236,6 +236,33 @@ async function runAllTests() {
     );
   });
 
+  // Regression: invalid production signing configuration must fail before persistence.
+  await test('4. Registration Preflight: Missing production JWT secret creates no partial account', async () => {
+    const originalEnv = process.env.NODE_ENV;
+    const originalSecret = process.env.GAMING_HUB_JWT_SECRET;
+    const email = `preflight_missing_secret_${Date.now()}@gaminghub.ng`;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.GAMING_HUB_JWT_SECRET;
+      const { req, res, resData } = createMockReqRes({
+        email,
+        password: 'PreflightPassword2026!',
+        displayName: 'PreflightPlayer',
+      });
+      await handleRegister(req, res);
+      assert.strictEqual(resData.statusCode, 500);
+      assert.strictEqual(resData.jsonData.code, 'INTERNAL_SERVER_ERROR');
+      assert.strictEqual(await authRepo.getCredentialByEmail(email), null,
+        'No credential may be persisted when JWT configuration is invalid');
+      assert.strictEqual(await authRepo.getEmailIndex(email), null,
+        'No email index may be persisted when JWT configuration is invalid');
+    } finally {
+      process.env.NODE_ENV = originalEnv || 'test';
+      if (originalSecret === undefined) delete process.env.GAMING_HUB_JWT_SECRET;
+      else process.env.GAMING_HUB_JWT_SECRET = originalSecret;
+    }
+  });
+
   // Test 4: New Independent Registration (Fresh User ID)
   await test('4. Registration: Creates fresh independent account with unique gh_* UID for new users', async () => {
     const newEmail = `brand_new_${Date.now()}@gaminghub.ng`;
