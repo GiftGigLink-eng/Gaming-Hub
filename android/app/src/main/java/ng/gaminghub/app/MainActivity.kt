@@ -90,8 +90,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchScreenCaptureConsent() {
-        val projectionManager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
-        startActivityForResult(projectionManager.createScreenCaptureIntent(), GamingHubBridge.REQUEST_MEDIA_PROJECTION)
+        try {
+            val projectionManager = getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as android.media.projection.MediaProjectionManager
+            startActivityForResult(projectionManager.createScreenCaptureIntent(), GamingHubBridge.REQUEST_MEDIA_PROJECTION)
+        } catch (e: Exception) {
+            GamingHubBridge.pendingBroadcastOptions = null
+            GamingHubBridge.finishBroadcastStart()
+            GamingHubBridge.isBroadcasting = false
+            dispatchNativeEvent(
+                "gaminghub:native_broadcast_denied",
+                JSONObject().put("error", e.message ?: "Unable to request screen-capture permission.")
+            )
+        }
     }
 
     override fun onRequestPermissionsResult(
@@ -347,16 +357,25 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == GamingHubBridge.REQUEST_MEDIA_PROJECTION) {
             if (resultCode == Activity.RESULT_OK && data != null) {
                 val options = GamingHubBridge.pendingBroadcastOptions
+                if (options == null) {
+                    GamingHubBridge.finishBroadcastStart()
+                    GamingHubBridge.isBroadcasting = false
+                    dispatchNativeEvent(
+                        "gaminghub:native_broadcast_denied",
+                        JSONObject().put("error", "Broadcast start was cancelled before screen capture was approved.")
+                    )
+                    return
+                }
                 val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
                     action = ScreenCaptureService.ACTION_START
                     putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, data)
-                    putExtra(ScreenCaptureService.EXTRA_ROOM_ID, options?.optString("roomId"))
-                    putExtra(ScreenCaptureService.EXTRA_TOKEN, options?.optString("token"))
-                    putExtra(ScreenCaptureService.EXTRA_SERVER_URL, options?.optString("serverUrl"))
-                    putExtra(ScreenCaptureService.EXTRA_QUALITY, options?.optString("quality", "auto"))
-                    putExtra(ScreenCaptureService.EXTRA_CAPTURE_AUDIO, options?.optBoolean("captureInternalAudio", true) ?: true)
-                    putExtra(ScreenCaptureService.EXTRA_GAME_TITLE, options?.optString("gameTitle", "Mobile Game"))
+                    putExtra(ScreenCaptureService.EXTRA_ROOM_ID, options.optString("roomId"))
+                    putExtra(ScreenCaptureService.EXTRA_TOKEN, options.optString("token"))
+                    putExtra(ScreenCaptureService.EXTRA_SERVER_URL, options.optString("serverUrl"))
+                    putExtra(ScreenCaptureService.EXTRA_QUALITY, options.optString("quality", "auto"))
+                    putExtra(ScreenCaptureService.EXTRA_CAPTURE_AUDIO, options.optBoolean("captureInternalAudio", true))
+                    putExtra(ScreenCaptureService.EXTRA_GAME_TITLE, options.optString("gameTitle", "Mobile Game"))
                 }
                 try {
                     ContextCompat.startForegroundService(this, serviceIntent)
