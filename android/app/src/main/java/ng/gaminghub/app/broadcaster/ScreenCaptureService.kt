@@ -120,6 +120,7 @@ class ScreenCaptureService : Service() {
             Log.e(TAG, "Unable to promote broadcast service to foreground.", e)
             GamingHubBridge.isBroadcasting = false
             GamingHubBridge.pendingBroadcastOptions = null
+            GamingHubBridge.finishBroadcastStart()
             try {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } catch (cleanupError: Exception) {
