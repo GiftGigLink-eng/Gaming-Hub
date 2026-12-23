@@ -110,7 +110,7 @@ jobs:
 
       - name: Validate deployed web app URL
         env:
-          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
+          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL || 'https://gaming-hub-z9dq.onrender.com' }}
         run: |
           python3 - <<'PY'
           import os
@@ -126,7 +126,7 @@ jobs:
 
       - name: Build Debug APK
         env:
-          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL }}
+          GAMING_HUB_WEB_URL: ${{ inputs.web_app_url || vars.GAMING_HUB_WEB_URL || 'https://gaming-hub-z9dq.onrender.com' }}
         run: |
           cd android
           ./gradlew assembleDebug --no-daemon --stacktrace -PGAMING_HUB_WEB_URL="$GAMING_HUB_WEB_URL"
