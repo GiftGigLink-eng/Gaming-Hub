@@ -8,6 +8,7 @@ import {
   generateSessionId,
   generateFamilyId,
   verifyAccessToken,
+  validateJwtSecretOnStartup,
   ACCESS_TOKEN_EXPIRATION_SECONDS,
   REFRESH_TOKEN_EXPIRATION_MS,
   GamingHubTokenPayload,
@@ -64,6 +65,10 @@ export function validatePasswordStrength(password: string): { valid: boolean; re
  */
 export async function handleRegister(req: Request, res: Response) {
   try {
+    // Validate signing configuration before any account, profile, or session writes.
+    // A missing/invalid production secret must not leave a partially registered account.
+    validateJwtSecretOnStartup();
+
     const { email, password, displayName } = req.body || {};
 
     if (!email || typeof email !== 'string') {
