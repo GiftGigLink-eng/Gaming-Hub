@@ -67,7 +67,15 @@ class MainActivity : AppCompatActivity() {
      */
     fun requestBroadcastStart() {
         val options = GamingHubBridge.pendingBroadcastOptions
-        val wantsInternalAudio = options?.optBoolean("captureInternalAudio", true) ?: false
+        if (options == null) {
+            GamingHubBridge.finishBroadcastStart()
+            dispatchNativeEvent(
+                "gaminghub:native_broadcast_denied",
+                JSONObject().put("error", "Broadcast options were unavailable.")
+            )
+            return
+        }
+        val wantsInternalAudio = options.optBoolean("captureInternalAudio", true)
         if (wantsInternalAudio &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -94,6 +102,10 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != GamingHubBridge.REQUEST_RECORD_AUDIO) return
 
+        if (GamingHubBridge.pendingBroadcastOptions == null) {
+            GamingHubBridge.finishBroadcastStart()
+            return
+        }
         if (grantResults.firstOrNull() != PackageManager.PERMISSION_GRANTED) {
             GamingHubBridge.pendingBroadcastOptions?.put("captureInternalAudio", false)
             dispatchNativeEvent(
@@ -176,6 +188,7 @@ class MainActivity : AppCompatActivity() {
             when (event) {
                 "gaminghub:native_broadcast_started" -> {
                     GamingHubBridge.isBroadcasting = true
+                    GamingHubBridge.finishBroadcastStart()
                 }
                 "gaminghub:native_broadcast_denied",
                 "gaminghub:native_broadcast_stopped" -> {
@@ -345,10 +358,22 @@ class MainActivity : AppCompatActivity() {
                     putExtra(ScreenCaptureService.EXTRA_CAPTURE_AUDIO, options?.optBoolean("captureInternalAudio", true) ?: true)
                     putExtra(ScreenCaptureService.EXTRA_GAME_TITLE, options?.optString("gameTitle", "Mobile Game"))
                 }
-                ContextCompat.startForegroundService(this, serviceIntent)
+                try {
+                    ContextCompat.startForegroundService(this, serviceIntent)
+                } catch (e: Exception) {
+                    GamingHubBridge.pendingBroadcastOptions = null
+                    GamingHubBridge.finishBroadcastStart()
+                    GamingHubBridge.isBroadcasting = false
+                    dispatchNativeEvent(
+                        "gaminghub:native_broadcast_denied",
+                        JSONObject().put("error", e.message ?: "Unable to start the broadcast service.")
+                    )
+                }
 
             } else {
                 GamingHubBridge.pendingBroadcastOptions = null
+                GamingHubBridge.finishBroadcastStart()
+                GamingHubBridge.isBroadcasting = false
                 webView.post {
                     webView.evaluateJavascript(
                         "window.dispatchEvent(new CustomEvent('gaminghub:native_broadcast_denied', { detail: { error: 'MediaProjection permission was denied by user' } }));",
@@ -363,6 +388,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         ScreenCaptureService.eventListener = null
+        if (isFinishing) {
+            GamingHubBridge.pendingBroadcastOptions = null
+            GamingHubBridge.finishBroadcastStart()
+        }
         webView.destroy()
         super.onDestroy()
     }
