@@ -103,14 +103,31 @@ class ScreenCaptureService : Service() {
             return
         }
         val notification = createNotification("Transmitting $gameTitle gameplay...")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            if (captureAudio && Build.VERSION.SDK_INT >= 34) {
-                foregroundTypes = foregroundTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                var foregroundTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (captureAudio && Build.VERSION.SDK_INT >= 34) {
+                    foregroundTypes = foregroundTypes or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+                ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundTypes)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
             }
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, foregroundTypes)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        } catch (e: Exception) {
+            // Android may reject foreground promotion when service-start restrictions
+            // or foreground-service permissions are not satisfied. Fail closed rather
+            // than continuing without the required foreground notification.
+            Log.e(TAG, "Unable to promote broadcast service to foreground.", e)
+            GamingHubBridge.isBroadcasting = false
+            GamingHubBridge.pendingBroadcastOptions = null
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (cleanupError: Exception) {
+                Log.w(TAG, "Unable to remove broadcast notification after startup failure.", cleanupError)
+            }
+            reportBroadcastFailure("Android could not start the foreground broadcast service. Please try again.")
+            stopSelf()
+            return
         }
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
