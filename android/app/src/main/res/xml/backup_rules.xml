@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Android Keystore keys are device-bound and are not restored with app backups.
+         Exclude their encrypted SharedPreferences payload to avoid restoring unusable tokens. -->
+    <exclude domain="sharedpref" path="gaming_hub_keystore_vault.xml" />
+</full-backup-content>
