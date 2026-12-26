@@ -136,6 +136,14 @@ export async function verifyDualToken(
       throw error;
     }
 
+    const independentCredential = await authRepo.getCredentialByUserId(claims.uid);
+    if (!independentCredential || independentCredential.emailVerified !== true) {
+      const error: any = new Error('Forbidden: Email verification is required.');
+      error.code = 'EMAIL_NOT_VERIFIED';
+      error.statusCode = 403;
+      throw error;
+    }
+
     return {
       uid: claims.uid,
       email: claims.email,
