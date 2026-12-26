@@ -105,6 +105,16 @@ async function runAllDualAuthTests() {
       lastRotatedAt: new Date().toISOString(),
     };
 
+    await authRepo.seedLegacyCredentialForTest({
+      userId,
+      email: `${userId}@gaminghub.ng`,
+      passwordHash: 'test-only-unused-hash',
+      failedLoginAttempts: 0,
+      lockUntil: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      emailVerified: true,
+    });
     await authRepo.createSession(session);
 
     const token = generateAccessToken({
