@@ -689,7 +689,7 @@ export class AuthManager {
     email: string;
     password: string;
     displayName?: string;
-  }): Promise<{ success: boolean; user?: AuthUser; error?: string; code?: string }> {
+  }): Promise<{ success: boolean; user?: AuthUser; error?: string; code?: string; verificationRequired?: boolean; emailDelivery?: string }> {
     try {
       const response = await this.fetchFn(`${this.apiBaseUrl}/api/auth/register`, {
         method: 'POST',
@@ -706,6 +706,15 @@ export class AuthManager {
         };
       }
 
+      if (data.verificationRequired === true) {
+        return {
+          success: true,
+          user: data.user,
+          verificationRequired: true,
+          emailDelivery: data.emailDelivery,
+        };
+      }
+
       await this.setSession({
         user: data.user,
         tokens: data.tokens,
@@ -718,6 +727,40 @@ export class AuthManager {
         error: err.message || 'Network error during registration.',
         code: 'NETWORK_ERROR',
       };
+    }
+  }
+
+  /** Consume a single-use email verification token. */
+  public async verifyEmail(token: string): Promise<{ success: boolean; error?: string; code?: string }> {
+    try {
+      const response = await this.fetchFn(`${this.apiBaseUrl}/api/auth/verify-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const data = await response.json();
+      return response.ok && data.success
+        ? { success: true }
+        : { success: false, error: data.error || 'Email verification failed.', code: data.code };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error during email verification.' };
+    }
+  }
+
+  /** Request a new verification email; server response is intentionally non-enumerating. */
+  public async resendVerificationEmail(email: string): Promise<{ success: boolean; error?: string }> {
+    try {
+      const response = await this.fetchFn(`${this.apiBaseUrl}/api/auth/resend-verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+      return response.ok && data.success
+        ? { success: true }
+        : { success: false, error: data.error || 'Unable to request a verification email.' };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Network error requesting verification email.' };
     }
   }
 
