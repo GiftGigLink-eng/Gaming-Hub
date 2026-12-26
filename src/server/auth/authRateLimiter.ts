@@ -245,6 +245,25 @@ export class AuthRateLimiter {
   /**
    * Express middleware for Registration route (max 5 per 15 min per IP)
    */
+  /** Resend verification: at most 3 requests per 15 minutes per resolved client IP. */
+  public resendVerificationRateLimitMiddleware(maxRequests = 3, windowMs = 15 * 60 * 1000) {
+    return (req: Request, res: Response, next: NextFunction) => {
+      const effectiveMax = process.env.NODE_ENV === 'test' ? 1000 : maxRequests;
+      const key = `resend-verification:${this.getClientIp(req)}`;
+      const status = this.checkLimit(key, effectiveMax, windowMs);
+      if (!status.allowed) {
+        res.setHeader('Retry-After', status.retryAfterSeconds.toString());
+        return res.status(429).json({
+          success: false,
+          error: 'Too many verification email requests. Please wait before trying again.',
+          code: 'RATE_LIMIT_EXCEEDED',
+          retryAfter: status.retryAfterSeconds,
+        });
+      }
+      return next();
+    };
+  }
+
   public registerRateLimitMiddleware(maxRequests = 5, windowMs = 15 * 60 * 1000) {
     return (req: Request, res: Response, next: NextFunction) => {
       const effectiveMax = process.env.NODE_ENV === 'test' ? 1000 : maxRequests;
