@@ -868,8 +868,11 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
                   <Mail className="w-7 h-7 text-emerald-400 mx-auto" />
                   <h4 className="text-sm font-bold text-white">Verify your email address</h4>
                   <p className="text-xs text-zinc-300 leading-relaxed">
-                    Open the verification link sent to <span className="font-semibold text-white">{email}</span>. The link expires after 24 hours and can only be used once.
+                    Open the verification link sent to this address. The link expires after 24 hours and can only be used once.
                   </p>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Enter your account email" autoComplete="email"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-white/10 text-white placeholder-zinc-500 text-xs focus:outline-none focus:border-emerald-400" />
                 </div>
                 <button type="button" onClick={handleResendVerification} disabled={isResendingVerification || !email.trim()}
                   className="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs disabled:opacity-50">
