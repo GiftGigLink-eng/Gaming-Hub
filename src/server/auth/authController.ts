@@ -602,7 +602,7 @@ export async function handleLogin(req: Request, res: Response) {
       return invalidCredentialsResponse();
     }
 
-    if (cred.emailVerified !== true) {
+    if (cred.emailVerified === false) {
       return res.status(403).json({
         success: false,
         error: 'Please verify your email address before signing in. You can request a new verification link.',
@@ -729,7 +729,7 @@ export async function handleRefresh(req: Request, res: Response) {
     const { session, isCurrent, isConsumed, consumedRecord } = sessionResult;
 
     const sessionCredential = await authRepo.getCredentialByUserId(session.userId);
-    if (!sessionCredential || sessionCredential.emailVerified !== true) {
+    if (!sessionCredential || sessionCredential.emailVerified === false) {
       return res.status(403).json({
         success: false,
         error: 'Email verification is required before this session can be refreshed.',
@@ -925,7 +925,7 @@ export async function handleResendVerification(req: Request, res: Response) {
     }
     const normalizedEmail = email.trim().toLowerCase();
     const credential = await authRepo.getCredentialByEmail(normalizedEmail);
-    if (credential && credential.emailVerified !== true) {
+    if (credential && credential.emailVerified === false) {
       const verification = createEmailVerificationToken();
       await authRepo.createEmailVerificationToken({
         tokenHash: verification.tokenHash,
@@ -1029,7 +1029,7 @@ export async function authenticateGamingHubToken(
     }
 
     const credential = await authRepo.getCredentialByUserId(decoded.uid);
-    if (!credential || credential.emailVerified !== true) {
+    if (!credential || credential.emailVerified === false) {
       return res.status(403).json({
         success: false,
         error: 'Email verification is required.',
