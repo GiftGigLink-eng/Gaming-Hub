@@ -76,6 +76,7 @@ async function runRealIntegrationSuite() {
       lockUntil: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      emailVerified: true,
     });
 
     await authRepo.ensureUserProfile({
