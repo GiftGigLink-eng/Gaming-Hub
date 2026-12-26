@@ -16,6 +16,7 @@ import {
 import { authRepo, AuthCredential, AuthSession, REFRESH_GRACE_WINDOW_MS } from './authRepository.js';
 import { authRateLimiter } from './authRateLimiter.js';
 import { verifyFirebaseIdToken } from '../firebaseAdmin.js';
+import { createEmailVerificationToken, hashEmailVerificationToken, sendVerificationEmail } from './emailVerificationService.js';
 
 export interface GamingHubAuthenticatedRequest extends Request {
   gamingHubUser?: GamingHubTokenPayload;
@@ -137,6 +138,7 @@ export async function handleRegister(req: Request, res: Response) {
       lockUntil: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      emailVerified: false,
     };
 
     const finalDisplayName = (displayName && typeof displayName === 'string' && displayName.trim().length >= 2)
@@ -170,56 +172,31 @@ export async function handleRegister(req: Request, res: Response) {
     }
 
 
-    // Create session and issue tokens
-    const sessionId = generateSessionId();
-    const familyId = generateFamilyId();
-    const rawRefreshToken = generateRawRefreshToken();
-    const refreshTokenHash = hashRefreshToken(rawRefreshToken);
-    const clientIp = authRateLimiter.getClientIp(req);
-    const userAgent = req.headers['user-agent'] || 'unknown';
-
-    const session: AuthSession = {
-      sessionId,
+    // Independent registrations remain unauthenticated until a single-use email token is consumed.
+    const verification = createEmailVerificationToken();
+    await authRepo.createEmailVerificationToken({
+      tokenHash: verification.tokenHash,
       userId,
-      familyId,
-      refreshTokenHash,
-      previousRefreshTokenHash: null,
-      consumedTokenHashes: [],
-      isRevoked: false,
-      revokedReason: null,
-      expiresAt: Date.now() + REFRESH_TOKEN_EXPIRATION_MS,
-      createdAt: nowIso,
-      lastRotatedAt: nowIso,
-      userAgent,
-      ip: clientIp,
-    };
-
-    await authRepo.createSession(session);
-
-    const accessToken = generateAccessToken({
-      sub: userId,
-      uid: userId,
       email: normalizedEmail,
-      sessionId,
-      role: userProfile.role || 'user',
+      expiresAt: verification.expiresAt,
+      createdAt: nowIso,
     });
+    const emailSent = await sendVerificationEmail(normalizedEmail, verification.token);
 
-    // Note: NEVER return passwordHash or refreshTokenHash
     return res.status(201).json({
       success: true,
       monetization: 'free-to-play',
+      verificationRequired: true,
+      emailDelivery: emailSent ? 'sent' : 'not_configured_or_unavailable',
+      message: emailSent
+        ? 'Account created. Check your email for the verification link before signing in.'
+        : 'Account created, but the verification email could not be sent yet. Use resend verification after email delivery is configured.',
       user: {
         id: userId,
         email: normalizedEmail,
         displayName: userProfile.displayName,
         role: userProfile.role,
         createdAt: userProfile.createdAt,
-      },
-      tokens: {
-        accessToken,
-        refreshToken: rawRefreshToken,
-        expiresIn: ACCESS_TOKEN_EXPIRATION_SECONDS,
-        tokenType: 'Bearer',
       },
     });
   } catch (err: any) {
@@ -345,6 +322,7 @@ export async function handleLinkCredentials(req: Request, res: Response) {
         // and provides the matching password for their linked credentials.
         const passwordMatches = await verifyPassword(existingCredByUid.passwordHash, password);
         if (passwordMatches) {
+          await authRepo.updateCredential(tokenUid, { emailVerified: true });
           // Clear failed attempt tracking only upon successful password verification
           authRateLimiter.resetFailedLogin(normalizedTokenEmail, clientIp);
 
@@ -462,6 +440,7 @@ export async function handleLinkCredentials(req: Request, res: Response) {
       lockUntil: null,
       createdAt: nowIso,
       updatedAt: nowIso,
+      emailVerified: true,
     };
 
     // Atomic transaction: creates credential and deterministic email index together
@@ -623,6 +602,14 @@ export async function handleLogin(req: Request, res: Response) {
       return invalidCredentialsResponse();
     }
 
+    if (cred.emailVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        error: 'Please verify your email address before signing in. You can request a new verification link.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
+
     // Successful login: reset failed attempts for this (email, ip) pair
     authRateLimiter.resetFailedLogin(normalizedEmail, clientIp);
 
@@ -740,6 +727,15 @@ export async function handleRefresh(req: Request, res: Response) {
     }
 
     const { session, isCurrent, isConsumed, consumedRecord } = sessionResult;
+
+    const sessionCredential = await authRepo.getCredentialByUserId(session.userId);
+    if (!sessionCredential || sessionCredential.emailVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        error: 'Email verification is required before this session can be refreshed.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
+    }
 
     // Optional cryptographic idempotency key for safe lost-response retry recovery
     const clientKey = req.body?.idempotencyKey || req.headers['x-idempotency-key'];
@@ -899,6 +895,58 @@ export async function handleRefresh(req: Request, res: Response) {
 
 
 /**
+ * POST /api/auth/verify-email — atomically consumes a one-time token.
+ */
+export async function handleVerifyEmail(req: Request, res: Response) {
+  try {
+    const token = req.body?.token;
+    if (typeof token !== 'string' || token.length < 32 || token.length > 128) {
+      return res.status(400).json({ success: false, error: 'A valid verification token is required.', code: 'INVALID_VERIFICATION_TOKEN' });
+    }
+    const consumed = await authRepo.consumeEmailVerificationToken(hashEmailVerificationToken(token));
+    if (!consumed) {
+      return res.status(400).json({ success: false, error: 'This verification link is invalid, expired, or already used. Request a new link.', code: 'VERIFICATION_TOKEN_INVALID_OR_EXPIRED' });
+    }
+    return res.json({ success: true, verified: true, message: 'Email verified. You can now sign in.' });
+  } catch (err: any) {
+    console.error('[AuthController] Email verification error:', err);
+    return res.status(500).json({ success: false, error: 'Unable to verify this email right now.', code: 'INTERNAL_SERVER_ERROR' });
+  }
+}
+
+/**
+ * POST /api/auth/resend-verification — generic response avoids email enumeration.
+ */
+export async function handleResendVerification(req: Request, res: Response) {
+  try {
+    const email = req.body?.email;
+    if (typeof email !== 'string' || !validateEmailFormat(email.trim())) {
+      return res.status(400).json({ success: false, error: 'A valid email address is required.', code: 'INVALID_EMAIL_FORMAT' });
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const credential = await authRepo.getCredentialByEmail(normalizedEmail);
+    if (credential && credential.emailVerified !== true) {
+      const verification = createEmailVerificationToken();
+      await authRepo.createEmailVerificationToken({
+        tokenHash: verification.tokenHash,
+        userId: credential.userId,
+        email: normalizedEmail,
+        expiresAt: verification.expiresAt,
+        createdAt: new Date().toISOString(),
+      });
+      await sendVerificationEmail(normalizedEmail, verification.token);
+    }
+    return res.json({
+      success: true,
+      message: 'If an unverified Gaming Hub account exists for this address, a verification email will be sent.',
+    });
+  } catch (err: any) {
+    console.error('[AuthController] Verification resend error:', err);
+    return res.status(500).json({ success: false, error: 'Unable to process the verification request right now.', code: 'INTERNAL_SERVER_ERROR' });
+  }
+}
+
+/**
  * POST /api/auth/logout
  */
 export async function handleLogout(req: Request, res: Response) {
@@ -978,6 +1026,15 @@ export async function authenticateGamingHubToken(
           code: 'SESSION_REVOKED',
         });
       }
+    }
+
+    const credential = await authRepo.getCredentialByUserId(decoded.uid);
+    if (!credential || credential.emailVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        error: 'Email verification is required.',
+        code: 'EMAIL_NOT_VERIFIED',
+      });
     }
 
     req.gamingHubUser = decoded;
