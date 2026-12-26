@@ -36,7 +36,7 @@ interface PhoneAuthModalProps {
   onLoginSuccess: (user: UserProfile) => void;
 }
 
-type AuthMode = 'signin' | 'register' | 'forgot_password' | 'link_account';
+type AuthMode = 'signin' | 'register' | 'verify_email' | 'forgot_password' | 'link_account';
 
 export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
   isOpen,
@@ -55,6 +55,7 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [isResendingVerification, setIsResendingVerification] = useState(false);
 
   // Track active native Google sign-in request to prevent leaks & duplicates
   const pendingNativeRequestRef = useRef<string | null>(null);
@@ -132,6 +133,27 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
     };
   }, [onClose, onLoginSuccess]);
 
+  // Complete email verification when the user opens the one-time link from their inbox.
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const token = url.searchParams.get('verifyEmail');
+    if (!token) return;
+    url.searchParams.delete('verifyEmail');
+    window.history.replaceState({}, '', url.toString());
+    setIsLoading(true);
+    authManager.verifyEmail(token).then((result) => {
+      setAuthMode('signin');
+      setSuccessMsg(result.success
+        ? 'Email verified successfully. You can now sign in.'
+        : (result.error || 'This verification link is invalid or expired. Request a new one.'));
+      if (!result.success) setAuthMode('verify_email');
+    }).catch(() => {
+      setAuthMode('verify_email');
+      setError('Unable to verify this email right now. Please try again.');
+    }).finally(() => setIsLoading(false));
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   // Reset transient fields when modal opens or closes
@@ -198,6 +220,14 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
         const apiErr: any = new Error(regResult.error || 'Registration failed.');
         apiErr.code = regResult.code;
         throw apiErr;
+      }
+
+      if (regResult.verificationRequired) {
+        setAuthMode('verify_email');
+        setSuccessMsg(regResult.emailDelivery === 'sent'
+          ? `Account created. A verification link has been sent to ${email.trim()}.`
+          : 'Account created. Email delivery is not configured yet; request a new link after delivery is enabled.');
+        return;
       }
 
       // Fetch the free-to-play player profile to synchronize state
@@ -270,6 +300,12 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
           onClose();
           resetForm();
         }, 700);
+        return;
+      }
+
+      if (loginResult.code === 'EMAIL_NOT_VERIFIED') {
+        setAuthMode('verify_email');
+        setSuccessMsg('Please verify your email address before signing in.');
         return;
       }
 
@@ -398,6 +434,22 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
       setError(getAuthErrorMessage(err));
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (isResendingVerification || !email.trim()) return;
+    setIsResendingVerification(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const result = await authManager.resendVerificationEmail(email.trim());
+      if (!result.success) throw new Error(result.error || 'Unable to request a verification email.');
+      setSuccessMsg('If an unverified account exists for this address, a new verification email will be sent.');
+    } catch (err: any) {
+      setError(err.message || 'Unable to request a verification email.');
+    } finally {
+      setIsResendingVerification(false);
     }
   };
 
@@ -807,6 +859,25 @@ export const PhoneAuthModal: React.FC<PhoneAuthModalProps> = ({
                   )}
                 </button>
               </form>
+            )}
+
+            {/* Pending email verification screen */}
+            {authMode === 'verify_email' && (
+              <div className="space-y-3">
+                <div className="p-4 rounded-2xl bg-zinc-900/80 border border-emerald-500/20 text-center space-y-2">
+                  <Mail className="w-7 h-7 text-emerald-400 mx-auto" />
+                  <h4 className="text-sm font-bold text-white">Verify your email address</h4>
+                  <p className="text-xs text-zinc-300 leading-relaxed">
+                    Open the verification link sent to <span className="font-semibold text-white">{email}</span>. The link expires after 24 hours and can only be used once.
+                  </p>
+                </div>
+                <button type="button" onClick={handleResendVerification} disabled={isResendingVerification || !email.trim()}
+                  className="w-full min-h-[44px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-black text-xs disabled:opacity-50">
+                  {isResendingVerification ? 'Requesting...' : 'Resend verification email'}
+                </button>
+                <button type="button" onClick={() => handleModeChange('signin')}
+                  className="w-full text-xs text-zinc-400 hover:text-white">Back to Sign In</button>
+              </div>
             )}
 
             {/* Forgot Password Reset Form */}
