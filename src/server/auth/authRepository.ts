@@ -13,6 +13,15 @@ export interface AuthCredential {
   lockUntil: number | null; // Milliseconds epoch timestamp
   createdAt: string;
   updatedAt: string;
+  emailVerified?: boolean;
+}
+
+export interface EmailVerificationRecord {
+  tokenHash: string;
+  userId: string;
+  email: string;
+  expiresAt: number;
+  createdAt: string;
 }
 
 export interface EmailIndexRecord {
@@ -87,6 +96,7 @@ export class AuthRepository {
   private memoryCredentialsByUserId = new Map<string, AuthCredential>();
   private memoryCredentialsByEmail = new Map<string, string>(); // email -> userId
   private memoryEmailIndex = new Map<string, EmailIndexRecord>(); // emailKey -> EmailIndexRecord
+  private memoryEmailVerificationTokens = new Map<string, EmailVerificationRecord>(); // token hash -> record
   private memorySessions = new Map<string, AuthSession>(); // sessionId -> session
   private memoryUsers = new Map<string, UserProfile>();
   private memoryLegacyWallets = new Map<string, Wallet>(); // Test-only legacy data fixture; never used by production account flows.
@@ -173,6 +183,7 @@ export class AuthRepository {
     this.memoryCredentialsByUserId.clear();
     this.memoryCredentialsByEmail.clear();
     this.memoryEmailIndex.clear();
+    this.memoryEmailVerificationTokens.clear();
     this.memorySessions.clear();
     this.memoryUsers.clear();
     this.memoryLegacyWallets.clear();
@@ -854,6 +865,64 @@ export class AuthRepository {
       failedLoginAttempts: 0,
       lockUntil: null,
     });
+  }
+
+  // --- Email Verification Operations ---
+
+  /** Store only a SHA-256 token hash; raw verification tokens are never persisted. */
+  public async createEmailVerificationToken(record: EmailVerificationRecord): Promise<void> {
+    if (this.db) {
+      await this.db.collection('email_verification_tokens').doc(record.tokenHash).set(record);
+      return;
+    }
+    this.memoryEmailVerificationTokens.set(record.tokenHash, { ...record });
+  }
+
+  /**
+   * Atomically consumes a single-use, unexpired verification token and marks the
+   * associated independent credential verified. A token cannot be replayed.
+   */
+  public async consumeEmailVerificationToken(tokenHash: string, now = Date.now()): Promise<{ userId: string; email: string } | null> {
+    if (this.db) {
+      return await this.db.runTransaction(async (transaction) => {
+        const tokenRef = this.db!.collection('email_verification_tokens').doc(tokenHash);
+        const tokenSnap = await transaction.get(tokenRef);
+        if (!tokenSnap.exists) return null;
+        const record = tokenSnap.data() as EmailVerificationRecord;
+        if (!record || record.tokenHash !== tokenHash || record.expiresAt <= now) {
+          transaction.delete(tokenRef);
+          return null;
+        }
+        const credentialRef = this.db!.collection('auth_credentials').doc(record.userId);
+        const credentialSnap = await transaction.get(credentialRef);
+        if (!credentialSnap.exists) {
+          transaction.delete(tokenRef);
+          return null;
+        }
+        const credential = credentialSnap.data() as AuthCredential;
+        if (AuthRepository.normalizeEmail(credential.email) !== AuthRepository.normalizeEmail(record.email)) {
+          transaction.delete(tokenRef);
+          return null;
+        }
+        transaction.set(credentialRef, { emailVerified: true, updatedAt: new Date(now).toISOString() }, { merge: true });
+        transaction.delete(tokenRef);
+        return { userId: record.userId, email: credential.email };
+      });
+    }
+
+    const record = this.memoryEmailVerificationTokens.get(tokenHash);
+    if (!record || record.expiresAt <= now) {
+      this.memoryEmailVerificationTokens.delete(tokenHash);
+      return null;
+    }
+    const credential = await this.getCredentialByUserId(record.userId);
+    if (!credential || AuthRepository.normalizeEmail(credential.email) !== AuthRepository.normalizeEmail(record.email)) {
+      this.memoryEmailVerificationTokens.delete(tokenHash);
+      return null;
+    }
+    await this.updateCredential(record.userId, { emailVerified: true });
+    this.memoryEmailVerificationTokens.delete(tokenHash);
+    return { userId: record.userId, email: credential.email };
   }
 
   // --- Session Operations ---
