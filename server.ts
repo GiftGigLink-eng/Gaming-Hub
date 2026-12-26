@@ -35,6 +35,8 @@ import {
   handleLogin,
   handleRefresh,
   handleLogout,
+  handleVerifyEmail,
+  handleResendVerification,
 } from './src/server/auth/authController.js';
 import { authRateLimiter } from './src/server/auth/authRateLimiter.js';
 import { authRepo } from './src/server/auth/authRepository.js';
@@ -240,6 +242,9 @@ app.post('/api/auth/register', authRateLimiter.registerRateLimitMiddleware(), ha
 app.post('/api/auth/link-credentials', authRateLimiter.registerRateLimitMiddleware(), handleLinkCredentials);
 
 // Login endpoint with IP-scoped abuse protection and timing normalization
+app.post('/api/auth/verify-email', handleVerifyEmail);
+app.post('/api/auth/resend-verification', authRateLimiter.resendVerificationRateLimitMiddleware(), handleResendVerification);
+
 app.post('/api/auth/login', authRateLimiter.loginRateLimitMiddleware(), handleLogin);
 
 
