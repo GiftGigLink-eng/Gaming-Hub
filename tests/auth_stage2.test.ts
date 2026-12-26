@@ -288,7 +288,7 @@ async function runAllTests() {
     // Correct-password login is blocked until the single-use verification token is consumed.
     const { req: blockedLoginReq, res: blockedLoginRes, resData: blockedLoginData } = createMockReqRes({
       email: newEmail,
-      password: 'StrongPassword2026!',
+      password: 'BrandNewPassword2026!',
     });
     await handleLogin(blockedLoginReq, blockedLoginRes);
     assert.strictEqual(blockedLoginData.statusCode, 403);
@@ -313,7 +313,7 @@ async function runAllTests() {
 
     const { req: verifiedLoginReq, res: verifiedLoginRes, resData: verifiedLoginData } = createMockReqRes({
       email: newEmail,
-      password: 'StrongPassword2026!',
+      password: 'BrandNewPassword2026!',
     });
     await handleLogin(verifiedLoginReq, verifiedLoginRes);
     assert.strictEqual(verifiedLoginData.statusCode, 200, 'Verified account may sign in');
