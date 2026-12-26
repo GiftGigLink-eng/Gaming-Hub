@@ -137,7 +137,7 @@ export async function verifyDualToken(
     }
 
     const independentCredential = await authRepo.getCredentialByUserId(claims.uid);
-    if (!independentCredential || independentCredential.emailVerified !== true) {
+    if (!independentCredential || independentCredential.emailVerified === false) {
       const error: any = new Error('Forbidden: Email verification is required.');
       error.code = 'EMAIL_NOT_VERIFIED';
       error.statusCode = 403;
