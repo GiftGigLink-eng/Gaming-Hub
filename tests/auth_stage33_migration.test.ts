@@ -75,30 +75,58 @@ async function runStage33TestSuite() {
     const newMemberEmail = `player_${Date.now()}@gaminghub.ng`;
     const newMemberPassword = 'StrongPassword!123';
     let registeredUser: AuthUser | null = null;
+    let capturedVerificationToken = '';
 
     await runTest('1. New member registration', async () => {
       const storage = new InMemorySecureTokenStorage();
       const manager = new AuthManager({ storage, apiBaseUrl });
 
-      const regResult = await manager.register({
-        email: newMemberEmail,
-        password: newMemberPassword,
-        displayName: 'ApexLegend',
-      });
+      const originalFetch = globalThis.fetch;
+      const originalApiKey = process.env.RESEND_API_KEY;
+      const originalEmailFrom = process.env.EMAIL_FROM;
+      const originalAppBaseUrl = process.env.APP_BASE_URL;
+      process.env.RESEND_API_KEY = 'test-resend-key';
+      process.env.EMAIL_FROM = 'Gaming Hub Test <test@example.invalid>';
+      process.env.APP_BASE_URL = apiBaseUrl;
+      globalThis.fetch = (async (input: any, init?: any) => {
+        if (String(input).startsWith('https://api.resend.com/emails')) {
+          const payload = JSON.parse(init.body);
+          const match = payload.html.match(/verifyEmail=([^&"]+)/);
+          assert.ok(match, 'Verification email must contain the tokenized link');
+          capturedVerificationToken = decodeURIComponent(match[1]);
+          return new Response(JSON.stringify({ id: 'test-email-id' }), { status: 200 });
+        }
+        return originalFetch(input, init);
+      }) as typeof fetch;
 
-      assert.strictEqual(regResult.success, true, 'Registration must succeed');
-      assert.ok(regResult.user, 'Must return registered user');
-      assert.ok(regResult.user!.id.startsWith('gh_'), 'Must generate fresh Gaming Hub UID starting with gh_');
-      assert.strictEqual(regResult.user!.email, newMemberEmail.toLowerCase());
-      assert.strictEqual(regResult.user!.displayName, 'ApexLegend');
+      try {
+        const regResult = await manager.register({
+          email: newMemberEmail,
+          password: newMemberPassword,
+          displayName: 'ApexLegend',
+        });
 
-      // Tokens must be active in manager
-      assert.strictEqual(manager.isAuthenticated(), true);
-      assert.ok(manager.getAccessToken(), 'Access token must be in memory');
-      assert.ok(await storage.getRefreshToken(), 'Refresh token must be in secure storage');
+        assert.strictEqual(regResult.success, true, 'Registration must succeed');
+        assert.strictEqual(regResult.verificationRequired, true, 'New independent account must require email verification');
+        assert.ok(regResult.user, 'Must return registered user');
+        assert.ok(regResult.user!.id.startsWith('gh_'), 'Must generate fresh Gaming Hub UID starting with gh_');
+        assert.strictEqual(regResult.user!.email, newMemberEmail.toLowerCase());
+        assert.strictEqual(regResult.user!.displayName, 'ApexLegend');
+        assert.strictEqual(manager.isAuthenticated(), false, 'Registration must not create a session before verification');
+        assert.strictEqual(manager.getAccessToken(), null);
+        assert.strictEqual(await storage.getRefreshToken(), null);
 
-      registeredUser = regResult.user!;
-      manager.destroy();
+        assert.ok(capturedVerificationToken, 'Email adapter must deliver a verification link');
+        const verificationResult = await manager.verifyEmail(capturedVerificationToken);
+        assert.strictEqual(verificationResult.success, true, 'Email token must verify successfully');
+        registeredUser = regResult.user!;
+      } finally {
+        globalThis.fetch = originalFetch;
+        if (originalApiKey === undefined) delete process.env.RESEND_API_KEY; else process.env.RESEND_API_KEY = originalApiKey;
+        if (originalEmailFrom === undefined) delete process.env.EMAIL_FROM; else process.env.EMAIL_FROM = originalEmailFrom;
+        if (originalAppBaseUrl === undefined) delete process.env.APP_BASE_URL; else process.env.APP_BASE_URL = originalAppBaseUrl;
+        manager.destroy();
+      }
     });
 
     // -------------------------------------------------------------
