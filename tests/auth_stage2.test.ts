@@ -29,8 +29,10 @@ import {
   handleLogin,
   handleRefresh,
   handleLogout,
+  handleVerifyEmail,
 } from '../src/server/auth/authController.js';
 import { setCustomTokenVerifier, authenticateFirebaseUser } from '../src/server/firebaseAdmin.js';
+import { createEmailVerificationToken } from '../src/server/auth/emailVerificationService.js';
 
 // Explicitly configure test environment
 process.env.NODE_ENV = 'test';
@@ -282,6 +284,40 @@ async function runAllTests() {
     assert.strictEqual(resData.jsonData.tokens, undefined, 'Registration must not issue a session before verification');
     const registeredCredential = await authRepo.getCredentialByUserId(resData.jsonData.user.id);
     assert.strictEqual(registeredCredential?.emailVerified, false, 'New independent credential must begin unverified');
+
+    // Correct-password login is blocked until the single-use verification token is consumed.
+    const { req: blockedLoginReq, res: blockedLoginRes, resData: blockedLoginData } = createMockReqRes({
+      email: newEmail,
+      password: 'StrongPassword2026!',
+    });
+    await handleLogin(blockedLoginReq, blockedLoginRes);
+    assert.strictEqual(blockedLoginData.statusCode, 403);
+    assert.strictEqual(blockedLoginData.jsonData.code, 'EMAIL_NOT_VERIFIED');
+
+    const verification = createEmailVerificationToken();
+    await authRepo.createEmailVerificationToken({
+      tokenHash: verification.tokenHash,
+      userId: resData.jsonData.user.id,
+      email: newEmail,
+      expiresAt: verification.expiresAt,
+      createdAt: new Date().toISOString(),
+    });
+    const { req: verifyReq, res: verifyRes, resData: verifyData } = createMockReqRes({ token: verification.token });
+    await handleVerifyEmail(verifyReq, verifyRes);
+    assert.strictEqual(verifyData.statusCode, 200);
+    assert.strictEqual(verifyData.jsonData.verified, true);
+
+    const { req: replayVerifyReq, res: replayVerifyRes, resData: replayVerifyData } = createMockReqRes({ token: verification.token });
+    await handleVerifyEmail(replayVerifyReq, replayVerifyRes);
+    assert.strictEqual(replayVerifyData.statusCode, 400, 'Verification token must be single-use');
+
+    const { req: verifiedLoginReq, res: verifiedLoginRes, resData: verifiedLoginData } = createMockReqRes({
+      email: newEmail,
+      password: 'StrongPassword2026!',
+    });
+    await handleLogin(verifiedLoginReq, verifiedLoginRes);
+    assert.strictEqual(verifiedLoginData.statusCode, 200, 'Verified account may sign in');
+    assert(verifiedLoginData.jsonData.tokens.accessToken);
 
     // Duplicate registration rejected
     const { req: dupReq, res: dupRes, resData: dupData } = createMockReqRes({
