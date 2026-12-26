@@ -768,6 +768,16 @@ async function runAllDualAuthTests() {
       const adminClaimUid = 'gh_user_with_admin_role_claim';
       const sessionId = generateSessionId();
       const rawRefresh = crypto.randomBytes(32).toString('hex');
+      await authRepo.seedLegacyCredentialForTest({
+        userId: adminClaimUid,
+        email: 'admin_claim@gaminghub.ng',
+        passwordHash: 'test-only-unused-hash',
+        failedLoginAttempts: 0,
+        lockUntil: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        emailVerified: true,
+      });
       await authRepo.createSession({
         sessionId,
         userId: adminClaimUid,
