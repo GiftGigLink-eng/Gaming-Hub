@@ -278,8 +278,10 @@ async function runAllTests() {
     assert.strictEqual(resData.jsonData.success, true);
     assert(resData.jsonData.user.id.startsWith('gh_'), 'New independent users must receive gh_* UID');
     assert.strictEqual(resData.jsonData.user.email, newEmail);
-    assert(resData.jsonData.tokens.accessToken, 'Must return JWT access token');
-    assert(resData.jsonData.tokens.refreshToken, 'Must return raw refresh token');
+    assert.strictEqual(resData.jsonData.verificationRequired, true, 'Independent registration must require email verification');
+    assert.strictEqual(resData.jsonData.tokens, undefined, 'Registration must not issue a session before verification');
+    const registeredCredential = await authRepo.getCredentialByUserId(resData.jsonData.user.id);
+    assert.strictEqual(registeredCredential?.emailVerified, false, 'New independent credential must begin unverified');
 
     // Duplicate registration rejected
     const { req: dupReq, res: dupRes, resData: dupData } = createMockReqRes({
